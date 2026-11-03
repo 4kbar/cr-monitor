@@ -36,7 +36,7 @@ def make_client(objects, seen=None, code=0):
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-CFG = dict(base_url="https://itop.test", user="u", password="p",
+CFG = dict(base_url="https://itop.test", user="u", password="p", oql="SELECT WorkOrder",
            field_map={**DEFAULT_FIELD_MAP, "notes": "notes", "progress": "progress"})
 
 
@@ -79,3 +79,31 @@ def test_config_from_env(monkeypatch):
     cfg = ItopConfig.from_env()
     assert cfg.base_url == "https://x" and cfg.field_map["agent"] == "agent_id_name"
     assert cfg.field_map["ticket"] == "ticket_ref" and cfg.field_map["progress"] == ""
+
+
+def test_default_scope_fetches_all_wos_of_open_tickets():
+    data = [
+        {**obj(1, "FSD", "C-1", status="closed"), "ticket_id": "10"},
+        {**obj(2, "Development", "C-1"), "ticket_id": "10"},
+        {**obj(3, "Development", "C-2", status="closed"), "ticket_id": "20"},  # tiket sudah selesai
+    ]
+    for d in data:
+        d["fields"]["ticket_id"] = d["ticket_id"]
+    keys: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(x.split("=", 1) for x in request.content.decode().split("&"))
+        payload = json.loads(httpx.QueryParams("a=" + form["json_data"])["a"])
+        keys.append(payload["key"])
+        if "IN (" in payload["key"]:
+            ids = payload["key"].split("IN (")[1].rstrip(")").split(",")
+            rows = [d for d in data if d["ticket_id"] in ids]
+        else:
+            rows = [d for d in data if d["fields"]["status"] != "closed"]
+        return httpx.Response(200, json={"code": 0, "objects": {f"WorkOrder::{d['key']}": d for d in rows}})
+
+    cfg = ItopConfig(base_url="https://itop.test", user="u", password="p")
+    src = ItopSource(cfg, httpx.Client(transport=httpx.MockTransport(handler)))
+    recs, _ = src.fetch()
+    assert sorted(r.name for r in recs) == ["Development", "FSD"]  # C-2 tidak ikut
+    assert "status != 'closed'" in keys[0] and "ticket_id IN (10)" in keys[1]

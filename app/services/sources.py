@@ -181,29 +181,51 @@ class ItopSource:
             raise SourceUnavailable(f"iTop menolak request: {body.get('message', 'tanpa pesan')}")
         return body
 
+    def _query(self, client: httpx.Client, oql: str, fields: list[str], limit: int | None = None) -> list[dict]:
+        """Jalankan satu OQL dengan paging; return fields tiap object (+ _key)."""
+        objects: list[dict] = []
+        page = 1
+        while True:
+            body = self._call(client, {
+                "operation": "core/get",
+                "class": self._cfg.itop_class,
+                "key": oql,
+                "output_fields": ",".join(fields),
+                "limit": self._cfg.page_size,
+                "page": page,
+            })
+            batch = [o["fields"] | {"_key": o.get("key")} for o in (body.get("objects") or {}).values()]
+            objects.extend(batch)
+            if len(batch) < self._cfg.page_size or (limit and len(objects) >= limit):
+                break
+            page += 1
+        return objects[:limit] if limit else objects
+
     def fetch_raw(self, limit: int | None = None) -> list[dict]:
-        """Ambil object mentah (field iTop), dipakai fetch() dan skrip diagnosa."""
+        """Ambil object mentah (field iTop), dipakai fetch() dan skrip diagnosa.
+
+        Tanpa ITOP_OQL: ambil WO yang belum closed, lalu SEMUA WO dari tiket-tiket itu
+        (supaya phase yang sudah selesai tetap tampil di stepper). Dengan ITOP_OQL
+        atau `limit`: jalankan query itu apa adanya.
+        """
         cfg = self._cfg
         client = self._client or httpx.Client(verify=cfg.verify_ssl, timeout=30)
         try:
             fields = sorted({f for f in cfg.field_map.values() if f})
-            objects: list[dict] = []
-            page = 1
-            while True:
-                body = self._call(client, {
-                    "operation": "core/get",
-                    "class": cfg.itop_class,
-                    "key": cfg.query,
-                    "output_fields": ",".join(fields),
-                    "limit": cfg.page_size,
-                    "page": page,
-                })
-                batch = [o["fields"] | {"_key": o.get("key")} for o in (body.get("objects") or {}).values()]
-                objects.extend(batch)
-                if len(batch) < cfg.page_size or (limit and len(objects) >= limit):
-                    break
-                page += 1
-            return objects[:limit] if limit else objects
+            if cfg.oql or limit:
+                return self._query(client, cfg.query, fields, limit)
+
+            open_wos = self._query(
+                client, f"SELECT {cfg.itop_class} WHERE status != 'closed'", ["ticket_id"]
+            )
+            ids = sorted({str(o["ticket_id"]) for o in open_wos if str(o.get("ticket_id", "")).isdigit()})
+            result: list[dict] = []
+            for n in range(0, len(ids), 50):
+                chunk = ",".join(ids[n:n + 50])
+                result += self._query(
+                    client, f"SELECT {cfg.itop_class} WHERE ticket_id IN ({chunk})", fields
+                )
+            return result
         finally:
             if self._client is None:
                 client.close()
