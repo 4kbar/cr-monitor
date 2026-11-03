@@ -10,14 +10,16 @@ _ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 DEFAULT_FIELD_MAP: dict[str, str] = {
     "team": "team_id_friendlyname",
     "agent": "agent_id_friendlyname",
-    "ticket": "ticket_id_friendlyname",
+    "ticket": "ticket_ref",  # terkonfirmasi dari collection Postman (class WorkOrder)
     "name": "name",
     "description": "description",
     "status": "status",
     "start_date": "start_date",
     "end_date": "end_date",
-    "notes": "notes",
-    "progress": "progress",
+    # Notes & progress di Excel kemungkinan diisi manual, bukan field iTop.
+    # String kosong = tidak diambil dari iTop (tetap diisi dari aplikasi).
+    "notes": "",
+    "progress": "",
 }
 
 

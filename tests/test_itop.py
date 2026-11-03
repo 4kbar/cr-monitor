@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import models  # noqa: F401
-from app.config import ItopConfig
+from app.config import DEFAULT_FIELD_MAP, ItopConfig
 from app.db import Base
 from app.services import cr_service
 from app.services.importer import merge_records
@@ -16,7 +16,7 @@ from app.services.sources import ItopSource, SourceUnavailable
 
 def obj(key, name, ticket="C-1", status="open", end="2026-11-05 00:00:00", progress=0.2):
     return {"key": str(key), "fields": {
-        "name": name, "ticket_id_friendlyname": ticket, "agent_id_friendlyname": "EXT A",
+        "name": name, "ticket_ref": ticket, "agent_id_friendlyname": "EXT A",
         "team_id_friendlyname": "RMS", "description": "Desc", "status": status,
         "start_date": "2026-11-01 00:00:00", "end_date": end, "notes": "n", "progress": progress}}
 
@@ -36,7 +36,8 @@ def make_client(objects, seen=None, code=0):
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-CFG = dict(base_url="https://itop.test", user="u", password="p")
+CFG = dict(base_url="https://itop.test", user="u", password="p",
+           field_map={**DEFAULT_FIELD_MAP, "notes": "notes", "progress": "progress"})
 
 
 def test_fetch_maps_fields_and_closed_status():
@@ -77,4 +78,4 @@ def test_config_from_env(monkeypatch):
     monkeypatch.setenv("ITOP_FIELD_MAP", '{"agent":"agent_id_name"}')
     cfg = ItopConfig.from_env()
     assert cfg.base_url == "https://x" and cfg.field_map["agent"] == "agent_id_name"
-    assert cfg.field_map["ticket"] == "ticket_id_friendlyname"
+    assert cfg.field_map["ticket"] == "ticket_ref" and cfg.field_map["progress"] == ""

@@ -186,7 +186,7 @@ class ItopSource:
         cfg = self._cfg
         client = self._client or httpx.Client(verify=cfg.verify_ssl, timeout=30)
         try:
-            fields = sorted(set(cfg.field_map.values()))
+            fields = sorted({f for f in cfg.field_map.values() if f})
             objects: list[dict] = []
             page = 1
             while True:
