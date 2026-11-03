@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.models import SyncMeta
 from app.schemas import (
     CRDetail,
     CRSummary,
@@ -14,6 +17,7 @@ from app.schemas import (
 )
 from app.config import ItopConfig
 from app.services import cr_service
+from app.services.exporter import build_workbook
 from app.services.importer import merge_records
 from app.services.sources import ExcelSource, ItopSource, SourceError, SourceUnavailable
 
@@ -54,9 +58,23 @@ def update_work_order(
         raise HTTPException(404, str(exc)) from exc
 
 
+@router.get("/export.xlsx")
+def export_excel(db: Session = Depends(get_db)) -> Response:
+    name = f"Listing_Pekerjaan_CR_{date.today():%d%b%y}.xlsx"
+    return Response(
+        content=build_workbook(db),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
 @router.get("/sync/status", response_model=SyncStatus)
-def sync_status() -> SyncStatus:
-    return SyncStatus(itop_configured=ItopConfig.from_env() is not None)
+def sync_status(db: Session = Depends(get_db)) -> SyncStatus:
+    meta = db.get(SyncMeta, "itop")
+    return SyncStatus(
+        itop_configured=ItopConfig.from_env() is not None,
+        last_sync=meta.synced_at if meta else None,
+    )
 
 
 @router.post(
@@ -72,7 +90,11 @@ def sync_itop(db: Session = Depends(get_db)) -> ImportResult:
     if config is None:
         raise HTTPException(400, "iTop belum dikonfigurasi (isi ITOP_URL di .env)")
     try:
-        return merge_records(db, ItopSource(config))
+        # prune: database mencerminkan iTop (WO/tiket yang sudah tidak ada ikut dihapus)
+        result = merge_records(db, ItopSource(config), prune=True)
+        db.merge(SyncMeta(source="itop", synced_at=datetime.now()))
+        db.commit()
+        return result
     except SourceUnavailable as exc:
         raise HTTPException(502, str(exc)) from exc
     except SourceError as exc:

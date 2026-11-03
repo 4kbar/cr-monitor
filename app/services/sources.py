@@ -31,6 +31,7 @@ class WorkOrderRecord:
     end_date: date | None
     notes: str | None
     progress: float  # 0-100
+    external_id: str | None = None  # id di sistem asal (iTop), kunci merge yang stabil
 
 
 class WorkOrderSource(Protocol):
@@ -263,6 +264,7 @@ class ItopSource:
                     end_date=_to_date(obj.get(fm["end_date"])),
                     notes=_text(obj.get(fm["notes"])),
                     progress=_to_progress(obj.get(fm["progress"])),
+                    external_id=str(obj["_key"]) if obj.get("_key") else None,
                 )
             )
         return records, warnings

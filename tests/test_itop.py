@@ -107,3 +107,16 @@ def test_default_scope_fetches_all_wos_of_open_tickets():
     recs, _ = src.fetch()
     assert sorted(r.name for r in recs) == ["Development", "FSD"]  # C-2 tidak ikut
     assert "status != 'closed'" in keys[0] and "ticket_id IN (10)" in keys[1]
+
+
+def test_mirror_sync_prunes_and_uses_itop_id():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    src = lambda *objs: ItopSource(ItopConfig(**CFG), make_client(list(objs)))  # noqa: E731
+    merge_records(db, src(obj(1, "Development"), obj(2, "UAT")), prune=True)
+    # WO 1 diganti nama di iTop (id sama -> bukan duplikat), WO 2 hilang
+    result = merge_records(db, src(obj(1, "Development RMS")), prune=True)
+    assert (result.created, result.updated, result.removed) == (0, 1, 1)
+    rows = db.query(models.WorkOrder).all()
+    assert [r.name for r in rows] == ["Development RMS"]

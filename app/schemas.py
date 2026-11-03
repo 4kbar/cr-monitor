@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -77,11 +77,13 @@ class DashboardSummary(BaseModel):
 
 class SyncStatus(BaseModel):
     itop_configured: bool
+    last_sync: datetime | None = None
 
 
 class ImportResult(BaseModel):
     created: int
     updated: int
     unchanged: int
+    removed: int = 0
     skipped: int
     warnings: list[str]

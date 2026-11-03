@@ -26,3 +26,12 @@ class WorkOrder(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, onupdate=datetime.now
     )
+
+
+class SyncMeta(Base):
+    """Catatan sync terakhir per sumber (satu baris per source)."""
+
+    __tablename__ = "sync_meta"
+
+    source: Mapped[str] = mapped_column(String(20), primary_key=True)
+    synced_at: Mapped[datetime] = mapped_column(DateTime)

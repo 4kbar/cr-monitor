@@ -14,25 +14,30 @@ def _source_keys(records: list[WorkOrderRecord]) -> list[str]:
     seen: Counter[str] = Counter()
     keys = []
     for r in records:
+        if r.external_id:
+            keys.append(f"itop:{r.external_id}")
+            continue
         base = f"{r.ticket}|{r.name}".lower()
         seen[base] += 1
         keys.append(f"{base}|{seen[base]}")
     return keys
 
 
-def merge_records(db: Session, source: WorkOrderSource) -> ImportResult:
+def merge_records(db: Session, source: WorkOrderSource, prune: bool = False) -> ImportResult:
     """Gabungkan data terbaru ke database.
 
     - Field dari sumber (tanggal, agent, deskripsi, status) selalu diperbarui.
     - Notes & progress yang sudah diisi di aplikasi TIDAK ditimpa.
     - WO yang sudah di-close di aplikasi tidak dibuka kembali oleh sumber.
-    - WO yang tidak ada di sumber dibiarkan (tidak dihapus).
+    - WO yang tidak ada di sumber dibiarkan, kecuali prune=True (mode cermin):
+      WO yang hilang dari sumber (tiket sudah selesai/dihapus) ikut dihapus.
     """
     records, warnings = source.fetch()
     existing = {wo.source_key: wo for wo in db.scalars(select(WorkOrder))}
-    created = updated = unchanged = 0
+    created = updated = unchanged = removed = 0
 
-    for key, rec in zip(_source_keys(records), records):
+    keys = _source_keys(records)
+    for key, rec in zip(keys, records):
         wo = existing.get(key)
         if wo is None:
             db.add(
@@ -55,6 +60,9 @@ def merge_records(db: Session, source: WorkOrderSource) -> ImportResult:
             continue
 
         incoming = {
+            "ticket": rec.ticket,
+            "name": rec.name,
+            "phase": classify_phase(rec.name),
             "description": rec.description,
             "agent": rec.agent,
             "team": rec.team or wo.team,
@@ -77,11 +85,19 @@ def merge_records(db: Session, source: WorkOrderSource) -> ImportResult:
         else:
             unchanged += 1
 
+    if prune:
+        seen = set(keys)
+        for key, wo in existing.items():
+            if key not in seen:
+                db.delete(wo)
+                removed += 1
+
     db.commit()
     return ImportResult(
         created=created,
         updated=updated,
         unchanged=unchanged,
+        removed=removed,
         skipped=len(warnings),
         warnings=warnings,
     )
