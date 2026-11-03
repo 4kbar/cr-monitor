@@ -5,7 +5,11 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.db import init_db
+from app.config import load_env_file
+
+load_env_file()  # harus sebelum modul lain yang membaca env (mis. app.db)
+
+from app.db import init_db  # noqa: E402
 from app.routers import api
 from app.schemas import ErrorResponse
 

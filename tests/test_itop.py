@@ -1,0 +1,80 @@
+import json
+from datetime import date
+
+import httpx
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import models  # noqa: F401
+from app.config import ItopConfig
+from app.db import Base
+from app.services import cr_service
+from app.services.importer import merge_records
+from app.services.sources import ItopSource, SourceUnavailable
+
+
+def obj(key, name, ticket="C-1", status="open", end="2026-11-05 00:00:00", progress=0.2):
+    return {"key": str(key), "fields": {
+        "name": name, "ticket_id_friendlyname": ticket, "agent_id_friendlyname": "EXT A",
+        "team_id_friendlyname": "RMS", "description": "Desc", "status": status,
+        "start_date": "2026-11-01 00:00:00", "end_date": end, "notes": "n", "progress": progress}}
+
+
+def make_client(objects, seen=None, code=0):
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(x.split("=", 1) for x in request.content.decode().split("&"))
+        payload = json.loads(httpx.QueryParams("a=" + form["json_data"])["a"])
+        if seen is not None:
+            seen.append((payload, form))
+        if code:
+            return httpx.Response(200, json={"code": code, "message": "Invalid login", "objects": None})
+        page = payload.get("page", 1)
+        size = payload.get("limit", 500)
+        chunk = objects[(page - 1) * size: page * size]
+        return httpx.Response(200, json={"code": 0, "objects": {f"WorkOrder::{o['key']}": o for o in chunk}})
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+CFG = dict(base_url="https://itop.test", user="u", password="p")
+
+
+def test_fetch_maps_fields_and_closed_status():
+    src = ItopSource(ItopConfig(**CFG), make_client([obj(1, "Development"), obj(2, "UAT", status="closed")]))
+    recs, warnings = src.fetch()
+    assert warnings == [] and len(recs) == 2
+    assert recs[0].ticket == "C-1" and recs[0].agent == "EXT A"
+    assert recs[0].end_date == date(2026, 11, 5) and recs[0].progress == 20.0
+    assert recs[1].status == "closed"
+
+
+def test_pagination_and_request_shape():
+    seen: list = []
+    cfg = ItopConfig(**CFG, page_size=2)
+    src = ItopSource(cfg, make_client([obj(i, f"WO{i}") for i in range(5)], seen))
+    assert len(src.fetch()[0]) == 5
+    payload, form = seen[0]
+    assert payload["operation"] == "core/get" and payload["class"] == "WorkOrder"
+    assert form["auth_user"] == "u" and len(seen) == 3
+
+
+def test_error_from_itop_and_merge_into_db():
+    with pytest.raises(SourceUnavailable, match="Invalid login"):
+        ItopSource(ItopConfig(**CFG), make_client([], code=1)).fetch()
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    result = merge_records(db, ItopSource(ItopConfig(**CFG), make_client([obj(1, "Development")])))
+    assert result.created == 1
+    assert cr_service.get_cr(db, "C-1", date(2026, 11, 3)).current_phase == "DEV"
+
+
+def test_config_from_env(monkeypatch):
+    monkeypatch.delenv("ITOP_URL", raising=False)
+    assert ItopConfig.from_env() is None
+    monkeypatch.setenv("ITOP_URL", "https://x/")
+    monkeypatch.setenv("ITOP_FIELD_MAP", '{"agent":"agent_id_name"}')
+    cfg = ItopConfig.from_env()
+    assert cfg.base_url == "https://x" and cfg.field_map["agent"] == "agent_id_name"
+    assert cfg.field_map["ticket"] == "ticket_id_friendlyname"

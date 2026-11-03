@@ -8,12 +8,14 @@ from app.schemas import (
     DashboardSummary,
     ErrorResponse,
     ImportResult,
+    SyncStatus,
     WorkOrderOut,
     WorkOrderUpdate,
 )
+from app.config import ItopConfig
 from app.services import cr_service
 from app.services.importer import merge_records
-from app.services.sources import ExcelSource, SourceError
+from app.services.sources import ExcelSource, ItopSource, SourceError, SourceUnavailable
 
 router = APIRouter(prefix="/api")
 
@@ -50,6 +52,33 @@ def update_work_order(
         return cr_service.update_work_order(db, wo_id, change)
     except cr_service.WorkOrderNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/sync/status", response_model=SyncStatus)
+def sync_status() -> SyncStatus:
+    return SyncStatus(itop_configured=ItopConfig.from_env() is not None)
+
+
+@router.post(
+    "/sync/itop",
+    response_model=ImportResult,
+    responses={400: {"model": ErrorResponse}, 502: {"model": ErrorResponse}},
+)
+def sync_itop(db: Session = Depends(get_db)) -> ImportResult:
+    try:
+        config = ItopConfig.from_env()
+    except ValueError as exc:  # ITOP_FIELD_MAP bukan JSON valid
+        raise HTTPException(400, "ITOP_FIELD_MAP bukan JSON yang valid") from exc
+    if config is None:
+        raise HTTPException(400, "iTop belum dikonfigurasi (isi ITOP_URL di .env)")
+    try:
+        return merge_records(db, ItopSource(config))
+    except SourceUnavailable as exc:
+        raise HTTPException(502, str(exc)) from exc
+    except SourceError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except KeyError as exc:  # field_map tidak lengkap
+        raise HTTPException(400, f"ITOP_FIELD_MAP kurang kunci: {exc}") from exc
 
 
 @router.post(

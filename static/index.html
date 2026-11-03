@@ -81,7 +81,8 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
 <header>
   <h1>Change Request Management</h1>
   <input type="file" accept=".xlsx" x-ref="file" @change="upload($event)" hidden>
-  <button class="btn primary" @click="$refs.file.click()" :disabled="busy">Upload Work Order (.xlsx)</button>
+  <button class="btn primary" x-show="itop" @click="syncItop()" :disabled="busy">Sync dari iTop</button>
+  <button class="btn" :class="!itop && 'primary'" @click="$refs.file.click()" :disabled="busy">Upload Work Order (.xlsx)</button>
 </header>
 
 <main>
@@ -210,7 +211,20 @@ function app() {
     },
     notify(msg) { this.toast = msg; setTimeout(() => this.toast = '', 3500); },
 
-    async init() { await this.reload(); this.loading = false; },
+    itop: false,
+    async init() {
+      this.api('/api/sync/status').then(s => this.itop = s.itop_configured).catch(() => {});
+      await this.reload(); this.loading = false;
+    },
+    async syncItop() {
+      this.busy = true;
+      try {
+        const r = await this.api('/api/sync/itop', { method: 'POST' });
+        await this.reload();
+        this.notify(`Sync iTop selesai: ${r.created} baru, ${r.updated} diperbarui, ${r.unchanged} tetap` + (r.skipped ? `, ${r.skipped} dilewati` : ''));
+      } catch (e) { this.notify(e.message); }
+      this.busy = false;
+    },
     async reload() {
       try {
         [this.crs, this.summary] = await Promise.all([this.api('/api/crs'), this.api('/api/summary')]);

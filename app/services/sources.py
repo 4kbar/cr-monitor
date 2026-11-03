@@ -4,11 +4,15 @@ Semua sumber (Excel sekarang, API iTop nanti) menghasilkan `WorkOrderRecord`,
 sehingga logika merge di importer.py tidak peduli asal datanya.
 """
 import io
+import json
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Protocol
 
+import httpx
 from openpyxl import load_workbook
+
+from app.config import ItopConfig
 
 
 class SourceError(Exception):
@@ -58,6 +62,7 @@ def _to_date(value: object) -> date | None:
     if isinstance(value, date):
         return value
     if isinstance(value, str) and value.strip():
+        value = value.strip()[:10] if value.strip()[:4].isdigit() else value  # "2026-10-29 00:00:00"
         for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%b-%y", "%d-%b-%Y"):
             try:
                 return datetime.strptime(value.strip(), fmt).date()
@@ -138,15 +143,104 @@ class ExcelSource:
         return records, warnings
 
 
+class SourceUnavailable(SourceError):
+    """Server sumber (iTop) tidak bisa dihubungi atau menolak request."""
+
+
 class ItopSource:
-    """Placeholder integrasi iTop 3.2.3 (REST: /webservices/rest.php, operation core/get).
+    """iTop 3.2.x lewat REST: POST {url}/webservices/rest.php, operation core/get."""
 
-    Belum diimplementasikan. Saat dibuat, cukup mengembalikan WorkOrderRecord
-    dari OQL `SELECT UserRequest/WorkOrder ...`; importer & UI tidak perlu berubah.
-    """
+    def __init__(self, config: ItopConfig, client: httpx.Client | None = None) -> None:
+        self._cfg = config
+        self._client = client
 
-    def __init__(self, base_url: str, user: str, password: str) -> None:
-        self.base_url, self.user, self.password = base_url, user, password
+    def _call(self, client: httpx.Client, payload: dict) -> dict:
+        cfg = self._cfg
+        data = {"json_data": json.dumps(payload)}
+        headers: dict[str, str] = {}
+        if cfg.token:
+            headers["Authorization"] = f"Bearer {cfg.token}"
+        elif cfg.user and cfg.password:
+            data["auth_user"], data["auth_pwd"] = cfg.user, cfg.password
+        else:
+            raise SourceError("Kredensial iTop belum diisi (ITOP_USER/ITOP_PASSWORD atau ITOP_TOKEN)")
+        try:
+            res = client.post(
+                f"{cfg.base_url}/webservices/rest.php",
+                params={"version": cfg.api_version},
+                data=data,
+                headers=headers,
+            )
+            res.raise_for_status()
+            body = res.json()
+        except httpx.HTTPError as exc:
+            raise SourceUnavailable(f"Tidak bisa menghubungi iTop: {type(exc).__name__}") from exc
+        except ValueError as exc:
+            raise SourceUnavailable("Respons iTop bukan JSON (cek ITOP_URL)") from exc
+        if body.get("code", 0) != 0:
+            raise SourceUnavailable(f"iTop menolak request: {body.get('message', 'tanpa pesan')}")
+        return body
+
+    def fetch_raw(self, limit: int | None = None) -> list[dict]:
+        """Ambil object mentah (field iTop), dipakai fetch() dan skrip diagnosa."""
+        cfg = self._cfg
+        client = self._client or httpx.Client(verify=cfg.verify_ssl, timeout=30)
+        try:
+            fields = sorted(set(cfg.field_map.values()))
+            objects: list[dict] = []
+            page = 1
+            while True:
+                body = self._call(client, {
+                    "operation": "core/get",
+                    "class": cfg.itop_class,
+                    "key": cfg.query,
+                    "output_fields": ",".join(fields),
+                    "limit": cfg.page_size,
+                    "page": page,
+                })
+                batch = [o["fields"] | {"_key": o.get("key")} for o in (body.get("objects") or {}).values()]
+                objects.extend(batch)
+                if len(batch) < cfg.page_size or (limit and len(objects) >= limit):
+                    break
+                page += 1
+            return objects[:limit] if limit else objects
+        finally:
+            if self._client is None:
+                client.close()
+
+    def check(self) -> str:
+        """Tes kredensial; return pesan sukses atau raise SourceError."""
+        cfg = self._cfg
+        client = self._client or httpx.Client(verify=cfg.verify_ssl, timeout=30)
+        try:
+            self._call(client, {"operation": "list_operations"})
+            return "Koneksi & kredensial iTop OK"
+        finally:
+            if self._client is None:
+                client.close()
 
     def fetch(self) -> tuple[list[WorkOrderRecord], list[str]]:
-        raise NotImplementedError("Integrasi iTop belum tersedia")
+        fm = self._cfg.field_map
+        records: list[WorkOrderRecord] = []
+        warnings: list[str] = []
+        for obj in self.fetch_raw():
+            ticket, name = _text(obj.get(fm["ticket"])), _text(obj.get(fm["name"]))
+            if not ticket or not name:
+                warnings.append(f"WO iTop #{obj.get('_key')} dilewati: ticket/nama kosong")
+                continue
+            status = (_text(obj.get(fm["status"])) or "open").lower()
+            records.append(
+                WorkOrderRecord(
+                    ticket=ticket,
+                    name=name,
+                    description=_text(obj.get(fm["description"])),
+                    agent=_text(obj.get(fm["agent"])),
+                    team=_text(obj.get(fm["team"])),
+                    status="closed" if status in self._cfg.closed_statuses else "open",
+                    start_date=_to_date(obj.get(fm["start_date"])),
+                    end_date=_to_date(obj.get(fm["end_date"])),
+                    notes=_text(obj.get(fm["notes"])),
+                    progress=_to_progress(obj.get(fm["progress"])),
+                )
+            )
+        return records, warnings

@@ -14,8 +14,13 @@ Buka http://localhost:8000 (dari HP: http://<IP-laptop>:8000 di jaringan yang sa
 - Merge saat upload ulang (kunci: ticket + nama WO): tanggal/agent/deskripsi ikut Excel; notes & % progress dari aplikasi tidak ditimpa; WO yang sudah closed di aplikasi tidak dibuka lagi.
 - Merah = WO open dengan End date lewat dari hari ini.
 
-## iTop 3.2.3
-`app/services/sources.py` → `ItopSource` (placeholder). Cukup isi `fetch()` agar mengembalikan `WorkOrderRecord`; importer dan UI tidak berubah. Auth: pasang dependency di `include_router` pada `app/main.py`.
+## Integrasi iTop 3.2.x (REST API)
+1. Salin `.env.example` menjadi `.env`, isi `ITOP_URL`, `ITOP_USER`, `ITOP_PASSWORD` (atau `ITOP_TOKEN`).
+2. Jalankan diagnosa: `.venv\Scripts\python.exe scripts\itop_check.py` — tes login dan cetak satu object contoh dengan semua field aslinya.
+3. Samakan `ITOP_CLASS` dan `ITOP_FIELD_MAP` dengan nama field yang tampil di langkah 2.
+4. Restart aplikasi; tombol **Sync dari iTop** muncul di header. Hasil sync memakai aturan merge yang sama dengan upload Excel.
+
+Auth aplikasi: pasang dependency di `include_router` pada `app/main.py`.
 
 ## Test
 `.venv\Scripts\python.exe -m pytest`

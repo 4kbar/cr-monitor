@@ -75,6 +75,10 @@ class DashboardSummary(BaseModel):
     per_phase: list[PhaseCount]
 
 
+class SyncStatus(BaseModel):
+    itop_configured: bool
+
+
 class ImportResult(BaseModel):
     created: int
     updated: int
