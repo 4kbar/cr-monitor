@@ -38,6 +38,7 @@ class PhaseSummary(BaseModel):
     phase: str
     label: str
     state: PhaseState
+    parallel: bool = False
     wo_total: int
     wo_closed: int
     overdue: bool

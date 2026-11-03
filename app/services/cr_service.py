@@ -14,7 +14,7 @@ from app.schemas import (
     WorkOrderOut,
     WorkOrderUpdate,
 )
-from app.services.phases import OTHER, PHASE_LABELS, PHASE_ORDER, PIR
+from app.services.phases import PARALLEL, PHASE_LABELS, PHASE_ORDER, PIR
 
 
 class WorkOrderNotFound(Exception):
@@ -48,14 +48,18 @@ def _build_summary(ticket: str, wos: list[WorkOrder], today: date) -> CRSummary:
     for wo in wos:
         by_phase[wo.phase].append(wo)
 
-    # Phase aktif = phase pertama di cycle yang masih punya WO open.
-    # Semua WO selesai -> CR siap PIR.
-    current = next(
-        (p for p in PHASE_ORDER if any(w.status == "open" for w in by_phase.get(p, []))),
-        PIR,
-    )
-    # WO "Lainnya" (QA/QC dll) yang masih open tidak menentukan phase,
-    # tapi tetap ikut hitungan progress & overdue.
+    def has_open(p: str) -> bool:
+        return any(w.status == "open" for w in by_phase.get(p, []))
+
+    # Phase aktif = phase berurutan pertama yang masih punya WO open (QA paralel, dilewati).
+    # Kalau hanya QA yang tersisa, QA jadi phase aktif. Semua selesai -> siap PIR.
+    sequential = [p for p in PHASE_ORDER if p not in PARALLEL]
+    current = next((p for p in sequential if has_open(p)), None)
+    if current is None:
+        current = next((p for p in PHASE_ORDER if p in PARALLEL and has_open(p)), PIR)
+    # WO "Lainnya" (User Guide dll) tidak menentukan phase, tapi ikut progress & overdue.
+    dev_idx = PHASE_ORDER.index("DEV")
+    current_idx = PHASE_ORDER.index(current) if current in PHASE_ORDER else len(PHASE_ORDER)
 
     phases: list[PhaseSummary] = []
     for p in PHASE_ORDER:
@@ -66,6 +70,8 @@ def _build_summary(ticket: str, wos: list[WorkOrder], today: date) -> CRSummary:
             state = "done"
         elif p == current:
             state = "current"
+        elif p in PARALLEL and current_idx >= dev_idx:
+            state = "current"  # QA berjalan bersamaan dengan development dan sesudahnya
         else:
             state = "pending"
         starts = [w.start_date for w in items if w.start_date]
@@ -75,6 +81,7 @@ def _build_summary(ticket: str, wos: list[WorkOrder], today: date) -> CRSummary:
                 phase=p,
                 label=PHASE_LABELS[p],
                 state=state,  # type: ignore[arg-type]
+                parallel=p in PARALLEL,
                 wo_total=len(items),
                 wo_closed=sum(w.status == "closed" for w in items),
                 overdue=any(is_overdue(w, today) for w in items),

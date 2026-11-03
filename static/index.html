@@ -53,6 +53,7 @@ main { max-width:1200px; margin:0 auto; padding:16px; }
 .step.current { border-top-color:var(--primary); background:var(--primary-bg); }
 .step.none { opacity:.4; cursor:default; border-top-style:dashed; }
 .step.overdue { border-top-color:var(--danger); background:var(--danger-bg); }
+.step.parallel { border-top-style:dotted; }
 .step.sel { outline:2px solid var(--primary); }
 .meta { color:var(--muted); font-size:12px; display:flex; gap:14px; flex-wrap:wrap; }
 .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
@@ -118,8 +119,8 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
       </div>
       <div class="steps">
         <template x-for="p in cr.phases" :key="p.phase">
-          <button class="step" :class="[p.state, p.overdue && 'overdue']" :disabled="p.state==='none'" @click="open(cr.ticket, p.phase)">
-            <div class="n" x-text="p.label"></div>
+          <button class="step" :class="[p.state, p.overdue && 'overdue', p.parallel && 'parallel']" :disabled="p.state==='none'" @click="open(cr.ticket, p.phase)">
+            <div class="n" x-text="p.label + (p.parallel ? ' ∥' : '')"></div>
             <div class="s" x-text="p.state==='none' ? 'n/a' : p.wo_closed + '/' + p.wo_total + ' WO'"></div>
           </button>
         </template>
@@ -147,8 +148,8 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
 
       <div class="steps">
         <template x-for="p in detail.phases" :key="p.phase">
-          <button class="step" :class="[p.state, p.overdue && 'overdue', selPhase===p.phase && 'sel']" :disabled="p.state==='none'" @click="selPhase = (selPhase===p.phase ? null : p.phase)">
-            <div class="n" x-text="p.label"></div>
+          <button class="step" :class="[p.state, p.overdue && 'overdue', p.parallel && 'parallel', selPhase===p.phase && 'sel']" :disabled="p.state==='none'" @click="selPhase = (selPhase===p.phase ? null : p.phase)">
+            <div class="n" x-text="p.label + (p.parallel ? ' ∥' : '')"></div>
             <div class="s" x-text="p.state==='none' ? 'n/a' : fmt(p.start_date) + ' – ' + fmt(p.end_date)"></div>
           </button>
         </template>

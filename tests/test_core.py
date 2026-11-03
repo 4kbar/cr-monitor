@@ -46,7 +46,7 @@ def db():
 @pytest.mark.parametrize("name,expected", [
     ("FSD Rev.1", "FSD"), ("TSD", "TSD"), ("RDD", "RDD"), ("Development RMS", "DEV"),
     ("3rd Development eSpace", "DEV"), ("SIT rms - Espace", "SIT"), ("UAT v.1", "UAT"),
-    ("Deployment BIP", "DEPLOY"), ("QA Preparation", "OTHER"), ("User Guide", "OTHER"),
+    ("Deployment BIP", "DEPLOY"), ("QA Preparation", "QA"), ("QC Execution", "QC"), ("QC SP", "QC"), ("User Guide", "OTHER"),
     ("Position", "OTHER"),  # "sit" di dalam kata tidak boleh dianggap SIT
 ])
 def test_classify_phase(name, expected):
@@ -103,7 +103,7 @@ def test_current_phase_overdue_and_close(db):
     assert cr.overdue is True
     states = {p.phase: p.state for p in cr.phases}
     assert states == {"FSD": "done", "TSD": "none", "RDD": "none", "DEV": "current",
-                      "SIT": "none", "UAT": "pending", "DEPLOY": "pending"}
+                      "QA": "none", "QC": "none", "SIT": "none", "UAT": "pending", "DEPLOY": "pending"}
 
     for w in cr.work_orders:
         cr_service.update_work_order(db, w.id, WorkOrderUpdate(status="closed"))
@@ -115,3 +115,21 @@ def test_current_phase_overdue_and_close(db):
 def test_update_missing_wo(db):
     with pytest.raises(cr_service.WorkOrderNotFound):
         cr_service.update_work_order(db, 999, WorkOrderUpdate(progress=10))
+
+
+def test_qa_parallel_and_qc_after_dev(db):
+    merge_records(db, ExcelSource(make_xlsx([
+        row("C-2", "Development"), row("C-2", "QA Preparation"),
+        row("C-2", "QC Execution"), row("C-2", "UAT"),
+    ])))
+    today = date(2026, 11, 3)
+    cr = cr_service.get_cr(db, "C-2", today)
+    states = {p.phase: p.state for p in cr.phases}
+    assert cr.current_phase == "DEV"
+    assert states["QA"] == "current" and states["QC"] == "pending"   # QA paralel dengan DEV
+    ids = {w.name: w.id for w in cr.work_orders}
+    cr_service.update_work_order(db, ids["Development"], WorkOrderUpdate(status="closed"))
+    assert cr_service.get_cr(db, "C-2", today).current_phase == "QC"  # QC setelah DEV
+    for n in ("QC Execution", "UAT"):
+        cr_service.update_work_order(db, ids[n], WorkOrderUpdate(status="closed"))
+    assert cr_service.get_cr(db, "C-2", today).current_phase == "QA"  # tinggal QA

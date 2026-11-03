@@ -9,7 +9,7 @@ Dashboard monitoring work order per CR (FSD → TSD → RDD → Development → 
 Buka http://localhost:8000 (dari HP: http://<IP-laptop>:8000 di jaringan yang sama). Lalu klik **Upload Work Order** dan pilih file .xlsx.
 
 ## Aturan penting
-- Phase ditentukan dari nama WO (`app/services/phases.py`). QA/QC/User Guide dll masuk "Lainnya" dan tidak menentukan phase aktif.
+- Phase ditentukan dari nama WO (`app/services/phases.py`). QA berjalan paralel dengan Development (ditandai ∥); QC setelah Development sebelum SIT/UAT. User Guide dll masuk "Lainnya" dan tidak menentukan phase aktif.
 - Phase aktif = phase pertama di cycle yang masih punya WO open. Semua WO closed → PIR.
 - Merge saat upload ulang (kunci: ticket + nama WO): tanggal/agent/deskripsi ikut Excel; notes & % progress dari aplikasi tidak ditimpa; WO yang sudah closed di aplikasi tidak dibuka lagi.
 - Merah = WO open dengan End date lewat dari hari ini.
