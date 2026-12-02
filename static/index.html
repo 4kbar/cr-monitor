@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Change Request Management</title>
+<title>Performance Dashboard</title>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.14.1/cdn.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
 :root {
   --bg:#f4f6f9; --card:#fff; --text:#1c2733; --muted:#6b7a8c; --line:#e2e8f0;
@@ -20,6 +22,20 @@
 * { box-sizing:border-box; }
 body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
 button,input,textarea,select { font:inherit; color:inherit; }
+[x-cloak] { display:none !important; }
+.shell { display:grid; grid-template-columns:220px minmax(0,1fr); min-height:100vh; }
+.side { background:var(--card); border-right:1px solid var(--line); padding:16px 12px; position:sticky; top:0; height:100vh; align-self:start; }
+.brand { font-weight:700; font-size:16px; padding:4px 10px 14px; }
+.side a { display:block; padding:9px 10px; border-radius:6px; color:var(--text); text-decoration:none; margin-bottom:2px; }
+.side a:hover { background:var(--primary-bg); }
+.side a.logout { position:absolute; left:12px; bottom:16px; margin:0; padding:8px; color:var(--muted); line-height:0; }
+.side a.logout:hover { color:var(--danger); }
+.side a.active { background:var(--primary-bg); color:var(--primary); font-weight:600; }
+@media (max-width:800px) {
+  .shell { grid-template-columns:1fr; }
+  .side { position:static; height:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap; border-right:0; border-bottom:1px solid var(--line); padding:8px 12px; }
+  .brand { padding:0 8px 0 0; } .side a { margin:0; } .side a.logout { position:static; margin-left:auto; }
+}
 header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:5; }
 header h1 { font-size:17px; margin:0; flex:1; min-width:180px; }
 .btn { border:1px solid var(--line); background:var(--card); border-radius:6px; padding:7px 12px; cursor:pointer; }
@@ -33,6 +49,8 @@ main { max-width:1200px; margin:0 auto; padding:16px; }
 .kpi .v { font-size:26px; font-weight:650; }
 .kpi .l { color:var(--muted); font-size:12px; }
 .kpi.bad .v { color:var(--danger); }
+.kpi.clickable { cursor:pointer; transition:transform .12s ease, border-color .12s ease; }
+.kpi.clickable:hover, .kpi.clickable:focus-visible { border-color:var(--primary); transform:translateY(-1px); outline:2px solid var(--primary-bg); }
 .panel { padding:14px; margin-bottom:16px; }
 .panel h2 { font-size:14px; margin:0 0 8px; }
 .chart-wrap { height:210px; position:relative; }
@@ -46,7 +64,8 @@ main { max-width:1200px; margin:0 auto; padding:16px; }
 .badge { font-size:11px; padding:2px 8px; border-radius:99px; background:var(--primary-bg); color:var(--primary); white-space:nowrap; }
 .badge.red { background:var(--danger-bg); color:var(--danger); }
 .steps { display:flex; gap:6px; margin:12px 0 6px; overflow-x:auto; padding-bottom:4px; }
-.step { flex:1; min-width:86px; border:1px solid var(--line); border-radius:6px; padding:6px 8px; background:var(--card); cursor:pointer; text-align:left; border-top:4px solid var(--pending); }
+.phase-today-line { position:absolute; top:0; bottom:4px; width:0; border-left:3px dashed #62676e; z-index:2; pointer-events:none; }
+.step { display:flex; flex-direction:column; align-items:flex-start; flex:1; min-width:86px; border:1px solid var(--line); border-radius:6px; padding:6px 8px; background:var(--card); cursor:pointer; text-align:left; border-top:4px solid var(--pending); }
 .step .n { font-size:12px; font-weight:600; }
 .step .s { font-size:11px; color:var(--muted); }
 .step.done { border-top-color:var(--done); }
@@ -54,6 +73,10 @@ main { max-width:1200px; margin:0 auto; padding:16px; }
 .step.none { opacity:.4; cursor:default; border-top-style:dashed; }
 .step.overdue { border-top-color:var(--danger); background:var(--danger-bg); }
 .step.parallel { border-top-style:dotted; }
+.stepcol { position:relative; flex:1; min-width:96px; display:flex; flex-direction:column; gap:4px; }
+.stepcol .step { flex:1; min-width:0; }
+.step .od { color:var(--danger); font-weight:600; }
+.step .phase-dates { margin-top:auto; line-height:1.2; }
 .step.sel { outline:2px solid var(--primary); }
 .meta { color:var(--muted); font-size:12px; display:flex; gap:14px; flex-wrap:wrap; }
 .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
@@ -67,42 +90,476 @@ main { max-width:1200px; margin:0 auto; padding:16px; }
 .wo-name { font-weight:600; }
 .gantt { position:relative; height:10px; background:var(--line); border-radius:5px; margin:8px 0 2px; }
 .gantt i { position:absolute; top:0; bottom:0; border-radius:5px; background:var(--primary); }
+.agent-board { overflow:hidden; padding:0; }
+.agent-team-group { margin-bottom:18px; }
+.agent-team-heading { margin:18px 0 8px; padding:8px 12px; border-left:4px solid var(--primary); background:var(--primary-bg); border-radius:0 6px 6px 0; font-size:14px; font-weight:700; }
+.agent-board-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; border-bottom:1px solid var(--line); }
+.agent-board-head .cr-title { font-size:16px; }
+.agent-team { color:var(--muted); font-size:12px; margin-top:2px; }
+.agent-gantt { overflow-x:auto; padding:10px 12px 14px; }
+.agent-gantt-inner { min-width:760px; }
+.agent-x-axis { height:32px; display:flex; justify-content:space-between; color:var(--text); font-size:11px; font-weight:650; margin-left:24%; padding:0 8px 0 0; }
+.agent-x-axis span { min-width:48px; text-align:center; }
+.agent-plot { position:relative; border-top:1px solid var(--line); background:repeating-linear-gradient(to right,transparent 0,transparent calc(10% - 1px),var(--line) 10%); }
+.agent-cr-row { display:flex; align-items:center; min-height:54px; border-bottom:1px solid var(--line); }
+.agent-cr-label { width:24%; flex:0 0 24%; text-align:left; padding:6px 12px 6px 4px; line-height:1.25; }
+.agent-cr-label button { display:block; border:0; background:none; color:var(--text); font-weight:700; cursor:pointer; padding:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+.agent-cr-label button:hover { color:var(--primary); text-decoration:underline; }
+.agent-cr-label small { display:block; margin-top:3px; color:var(--muted); font-size:11px; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agent-cr-track { flex:1; position:relative; min-height:54px; display:flex; align-items:center; padding:0 8px; }
+.agent-cr-bar { position:relative; height:22px; min-width:4px; border-radius:2px; background:#9bcaf5; cursor:pointer; overflow:hidden; box-shadow:inset 0 0 0 1px rgba(31,95,191,.1); }
+.agent-cr-progress { display:block; height:100%; background:#3568f5; }
+.agent-cr-bar.clash { background:#f1aaaa; box-shadow:inset 0 0 0 1px var(--danger); }
+.agent-cr-bar.clash .agent-cr-progress { background:var(--danger); }
+.agent-cr-bar:hover { filter:brightness(1.08); }
+.agent-ticket-bar { position:relative; height:18px; min-width:4px; border-radius:2px; background:#e8b25a; cursor:pointer; box-shadow:inset 0 0 0 1px rgba(150,96,10,.35); }
+.agent-ticket-bar.aggregate { background:#e8b25a; font-size:10px; font-weight:700; }
+.agent-ticket-bar.clash { background:#f1aaaa; box-shadow:inset 0 0 0 1px var(--danger); }
+.agent-ticket-bar.ttr { box-shadow:inset 0 0 0 2px var(--danger); }
+.agent-ticket-bar:hover { filter:brightness(1.08); }
+.agent-ticket-count { position:absolute; right:4px; top:50%; transform:translateY(-50%); color:#4a3100; line-height:1; }
+.agent-today-line { position:absolute; top:0; bottom:0; width:0; border-left:3px dashed #62676e; z-index:2; pointer-events:none; }
+.agent-empty-dates { padding:12px 8px; color:var(--muted); font-size:12px; }
+@media (max-width:800px) { .agent-gantt-inner { min-width:680px; } }
 .wo.overdue .gantt i { background:var(--danger); }
 .wo.closed .gantt i { background:var(--done); }
 .row { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
 textarea { width:100%; min-height:70px; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--card); resize:vertical; margin-top:8px; }
 input[type=number] { width:80px; padding:6px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+.period { font-style:normal; font-weight:400; font-size:13px; color:var(--muted); margin-left:8px; }
+.log { font-size:12px; color:var(--muted); margin:6px 0; padding-left:10px; border-left:2px solid var(--pending); }
+.log .t { font-weight:600; color:var(--text); } .log div { padding:2px 0; white-space:pre-wrap; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+@media (max-width:800px) { .two { grid-template-columns:1fr; } }
+.chart-wrap.tall { height:300px; }
+.tbl { width:100%; border-collapse:collapse; font-size:13px; }
+.tbl th { text-align:left; color:var(--muted); font-weight:600; border-bottom:2px solid var(--line); padding:6px 8px; }
+.tbl td { border-bottom:1px solid var(--line); padding:5px 8px; vertical-align:middle; }
+.tbl td.n, .tbl th.n { text-align:right; width:64px; }
+.tp-root-solution { margin-left:10px; padding:3px 8px; font-size:11px; }
+.tp-detail-row td { background:var(--bg); padding:10px !important; }
+.tp-ticket-list { display:grid; gap:8px; }
+.tp-ticket-detail { padding:10px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+.tp-ticket-head { display:flex; gap:8px; align-items:center; margin-bottom:6px; }
+.tp-ticket-date { color:var(--muted); font-size:11px; }
+.tp-ticket-field { margin-top:5px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.tp-ticket-field b { color:var(--muted); }
+.tbl input[type=text], .tbl select { width:100%; padding:4px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); }
+.tbl .edited { border-color:var(--primary); background:var(--primary-bg); }
+.tp-controls label { display:flex; gap:6px; align-items:center; }
+.tp-controls input[type=month] { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+.irm-page { --bg:#f6f8fb; --card:#fff; --text:#263445; --muted:#718096; --line:#e5eaf0; --primary:#486581; --primary-bg:#eef3f7; --danger:#a65b5b; --danger-bg:#f8eeee; background:#f6f8fb; color:#263445; min-height:100vh; font-size:12px; }
+.irm-page .kpis { gap:8px; margin-bottom:10px; }
+.irm-page .kpi { padding:8px 10px; }
+.irm-page .kpi .v { font-size:20px; }
+.irm-page .panel { padding:10px; margin-bottom:10px; border-color:#e5eaf0; box-shadow:0 2px 8px rgba(38,52,69,.035); }
+.irm-page .panel h2 { font-size:13px; margin-bottom:6px; }
+.irm-page .toolbar input, .irm-page .toolbar select { padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+.irm-page .irm-table-wrap { overflow-x:auto; }
+.irm-page .irm-table { width:100%; min-width:840px; border-collapse:collapse; font-size:11px; }
+.irm-page .irm-table th { text-align:left; color:var(--muted); font-weight:600; border-bottom:2px solid var(--line); padding:5px 6px; }
+.irm-page .irm-table td { border-bottom:1px solid var(--line); padding:5px 6px; vertical-align:top; }
+.irm-page .irm-table tr:last-child td { border-bottom:0; }
+.irm-page .irm-ref { font-family:ui-monospace,monospace; font-weight:700; white-space:nowrap; }
+.problem-modal { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(10,20,32,.55); }
+.problem-dialog { width:min(940px,100%); max-height:90vh; overflow:auto; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:14px; box-shadow:0 16px 50px rgba(0,0,0,.25); font-size:12px; }
+.problem-dialog h2 { margin:0 0 4px; font-size:20px; }
+.problem-dialog h3 { margin:12px 0 5px; font-size:12px; }
+.problem-dialog .problem-description { white-space:normal; overflow-wrap:anywhere; padding:8px; background:var(--bg); border-radius:6px; min-height:36px; }
+.problem-dialog .problem-description p { margin:0 0 7px; }
+.problem-dialog .problem-description ul,.problem-dialog .problem-description ol { margin:4px 0 7px; padding-left:20px; }
+.problem-dialog table { width:100%; min-width:0; table-layout:fixed; font-size:11px; }
+.problem-dialog th,.problem-dialog td { padding:4px 5px; overflow-wrap:anywhere; }
+.problem-dialog .problem-table-wrap { overflow-x:hidden !important; }
+.problem-list-table { width:100%; min-width:0 !important; table-layout:fixed; font-size:11px; }
+.problem-list-table th,.problem-list-table td { padding:4px 5px; overflow-wrap:anywhere; }
+.irm-page .irm-title { font-weight:600; }
+.irm-page .irm-empty { padding:18px; text-align:center; color:var(--muted); }
+.irm-page .badge.pending { background:#f7f1e7; color:#80694c; }
+.irm-matrix-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:7px; margin:8px 0; }
+.irm-team-card { border:1px solid var(--line); border-radius:7px; padding:8px; background:#fbfcfd; color:var(--text); cursor:pointer; text-align:left; transition:background .15s,border-color .15s; }
+.irm-team-card:hover { background:#f1f5f8; border-color:#cbd5df; }
+.irm-team-card.selected { border-color:#9aafc1; background:#edf2f6; box-shadow:inset 0 0 0 1px #d6e0e8; }
+.irm-filter-state { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 9px; margin-bottom:8px; border:1px solid #e2e9ef; border-radius:7px; background:#f0f4f7; color:#52677c; }
+.irm-kpi-button { width:100%; border:1px solid var(--line); color:var(--text); text-align:left; cursor:pointer; }
+.irm-kpi-button:hover,.irm-kpi-button.active { border-color:#9aafc1; background:#edf2f6; }
+.irm-agent-count { border:0; background:transparent; color:var(--primary); font-weight:700; text-decoration:underline; text-decoration-color:#c6d1db; cursor:pointer; padding:2px 6px; border-radius:4px; }
+.irm-agent-count:hover,.irm-agent-count.active { background:#edf2f6; }
+.irm-agent-table { width:100%; border-collapse:collapse; font-size:11px; }
+.irm-agent-table th,.irm-agent-table td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); }
+.irm-pagination { justify-content:center; margin:6px 0 0; }
+.tbl tr.sla td { background:var(--danger-bg); }
+.tbl tr.sla td:first-child { box-shadow:inset 4px 0 0 var(--danger); }
+.sol { font-size:12px; white-space:pre-wrap; word-break:break-word; }
+.login { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+.login form { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:28px; width:100%; max-width:340px; display:flex; flex-direction:column; gap:12px; }
+.login h1 { font-size:20px; margin:0 0 4px; }
+.login input { padding:9px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--text); width:100%; }
+.login .err { color:var(--danger); font-size:13px; min-height:18px; }
+.lbl { font-size:11px; color:var(--muted); margin-top:2px; }
+.log .acts { margin-left:6px; white-space:nowrap; }
+.link { background:none; border:0; padding:0 4px; color:var(--primary); cursor:pointer; font-size:12px; }
+.link.del { color:var(--danger); }
+.log .edit { margin:4px 0; } .log .edit textarea { margin-top:4px; min-height:50px; }
 .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:9px 16px; border-radius:6px; z-index:30; max-width:92vw; }
 .empty { text-align:center; color:var(--muted); padding:40px 10px; }
 @media (max-width:600px) { main{padding:12px} .kpi .v{font-size:22px} }
 </style>
 </head>
 <body x-data="app()" x-init="init()">
+<div class="login" x-show="auth==='out'" x-cloak>
+  <form @submit.prevent="login()">
+    <h1>Performance Dashboard</h1>
+    <div class="meta">Silakan login untuk melanjutkan</div>
+    <label>Username<input type="text" x-model="loginForm.username" autocomplete="username" autofocus required></label>
+    <label>Password<input type="password" x-model="loginForm.password" autocomplete="current-password" required></label>
+    <div class="err" x-text="loginError"></div>
+    <button class="btn primary" type="submit" :disabled="loginBusy" x-text="loginBusy ? 'Memproses…' : 'Login'"></button>
+  </form>
+</div>
+<div class="shell" x-show="auth==='in'">
+<nav class="side">
+  <div class="brand">Performance Dashboard</div>
+  <a href="#/dashboard" :class="page==='dashboard' && 'active'">Change & Problem Management</a>
+  <a href="#/agent-workloads" :class="page==='agent-workloads' && 'active'">Workload Agent</a>
+  <a href="#/team-performance" :class="page==='team-performance' && 'active'">Reporting Team Performance</a>
+  <a href="#/incident-request-monitoring" :class="page==='incident-request-monitoring' && 'active'">Incident &amp; Request Monitoring</a>
+  <a href="#" class="logout" @click.prevent="logout()" :title="'Logout (' + user + ')'" aria-label="Logout">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+  </a>
+</nav>
+<div class="content">
 <header>
-  <h1>Change Request Management</h1>
+  <h1 x-text="page==='dashboard' ? 'Change & Problem Management' : (page==='agent-workloads' ? 'Workload Agent' : (page==='incident-request-monitoring' ? 'Incident & Request Monitoring' : 'Reporting Team Performance'))"></h1>
   <input type="file" accept=".xlsx" x-ref="file" @change="upload($event)" hidden>
-  <span class="meta" x-show="itop" x-text="lastSync ? 'Terakhir sync: ' + fmtTime(lastSync) : 'Belum pernah sync'"></span>
-  <button class="btn primary" x-show="itop" @click="syncItop()" :disabled="busy" x-text="busy ? 'Menyinkronkan…' : 'Sync dari iTop'"></button>
-  <a class="btn" href="/api/export.xlsx" download>Export Excel</a>
-  <button class="btn primary" x-show="!itop" @click="$refs.file.click()" :disabled="busy">Upload Work Order (.xlsx)</button>
+  <span class="meta" x-show="itop && page==='dashboard'" x-text="lastSync ? 'Terakhir sync: ' + fmtTime(lastSync) : 'Belum pernah sync'"></span>
+  <button class="btn primary" x-show="itop && page==='dashboard'" @click="syncItop()" :disabled="busy" x-text="busy ? 'Menyinkronkan…' : 'Sync dari iTop'"></button>
+  <a class="btn" x-show="page==='dashboard'" href="/api/export.xlsx" download>Export Excel</a>
+  <button class="btn primary" x-show="!itop && page==='dashboard'" @click="$refs.file.click()" :disabled="busy">Upload Work Order (.xlsx)</button>
 </header>
 
-<main>
+<main x-show="page==='incident-request-monitoring'" x-cloak class="irm-page">
+  <div class="toolbar">
+    <span class="meta" x-show="irm.data" x-text="irm.data ? 'Status assigned dan pending · Agent sesuai Subordinate MDS Support Team · snapshot sync ' + (irm.data.synced_at ? fmtTime(irm.data.synced_at) : 'belum tersedia') : ''"></span>
+  </div>
+  <div class="empty" x-show="irm.error" x-text="irm.error" style="color:var(--danger)"></div>
+  <div class="empty" x-show="!irm.data && !irm.error && !irm.loading">Belum ada data untuk ditampilkan.</div>
+  <template x-if="irm.data">
+    <div>
+      <section class="kpis">
+        <div class="kpi"><div class="v" x-text="irm.data.total"></div><div class="l">Total tiket termonitor</div></div>
+        <div class="kpi"><div class="v" x-text="irm.data.assigned"></div><div class="l">Assigned</div></div>
+        <button type="button" class="kpi irm-kpi-button" :class="irm.filterStatus==='pending' && 'active'" @click="togglePendingFilter()" title="Klik untuk melihat semua tiket pending">
+          <div class="v" x-text="irm.data.pending"></div><div class="l">Pending · klik untuk melihat tiket</div>
+        </button>
+        <div class="kpi" :class="irm.data.sla_ttr_passed ? 'bad' : ''"><div class="v" x-text="irm.data.sla_ttr_passed"></div><div class="l">Incident dengan SLA TTR terlewati</div></div>
+      </section>
+      <section class="panel">
+        <h2>Distribusi Beban Kerja Tim (Work Load Matrix)</h2>
+        <div class="meta">Jumlah tiket assigned dan pending per tim dan agent.</div>
+        <div class="irm-matrix-grid">
+          <template x-for="team in irm.data.teams" :key="team.team">
+            <button class="irm-team-card" :class="irm.selectedTeam===team.team && 'selected'" @click="selectIrmTeam(team.team)" :title="'Klik untuk melihat tiket team ' + team.team">
+              <strong x-text="team.team"></strong>
+              <div class="meta" x-text="team.total + ' tiket · ' + team.agent_count + ' agent'"></div>
+              <div class="meta" x-text="team.assigned + ' assigned · ' + team.pending + ' pending'"></div>
+            </button>
+          </template>
+        </div>
+        <div class="irm-table-wrap" x-show="irm.data.agents.some(a=>a.team===irm.selectedTeam)">
+          <table class="irm-agent-table">
+            <thead><tr><th>Agent</th><th>Team</th><th>Assigned</th><th>Pending</th><th>Total</th></tr></thead>
+            <tbody><template x-for="a in irm.data.agents.filter(a=>a.team===irm.selectedTeam)" :key="a.agent"><tr>
+              <td x-text="a.agent"></td><td x-text="a.team"></td>
+              <td><button type="button" class="irm-agent-count" :class="irm.filterAgent===a.agent && 'active'" @click="selectIrmAgent(a)" :disabled="!a.assigned" :title="a.assigned ? 'Klik untuk melihat tiket assigned agent ini' : 'Agent ini tidak memiliki tiket assigned'" x-text="a.assigned"></button></td>
+              <td x-text="a.pending"></td><td x-text="a.total"></td>
+            </tr></template></tbody>
+          </table>
+        </div>
+        <div class="irm-empty" x-show="!irm.data.teams.length">Tidak ada data workload untuk agent pada status ini.</div>
+      </section>
+      <div x-show="irm.filterTeam || irm.filterAgent || irm.filterStatus" class="irm-filter-state">
+        <span x-text="irmFilterLabel()"></span>
+        <button type="button" class="link" @click="clearIrmFilters()">Hapus pilihan</button>
+      </div>
+      <div>
+        <section class="panel">
+          <h2>Incident <span class="badge" x-text="irmRows('Incident').length"></span></h2>
+          <div class="irm-table-wrap"><table class="irm-table">
+            <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th><th>SLA TTR</th></tr></thead>
+            <tbody>
+              <template x-for="t in irmPageRows('Incident')" :key="t.ref"><tr>
+                <td><div class="irm-ref" x-text="t.ref"></div><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
+                <td><span x-text="t.agent"></span><div class="meta" x-text="t.team"></div></td>
+                <td style="white-space:nowrap" x-text="t.assignment_date || '—'"></td>
+                <td style="white-space:nowrap" x-text="t.ttr_deadline || '—'"></td>
+                <td x-text="t.priority || '—'"></td>
+                <td style="white-space:nowrap" x-text="t.delay_time===null ? '—' : t.delay_time + ' hari'"></td>
+                <td><span class="badge" :class="t.status.toLowerCase()==='pending' ? 'pending' : ''" x-text="t.status || '—'"></span></td>
+                <td><span class="badge" :class="t.sla_ttr_passed ? 'red' : ''" x-text="t.sla_ttr_passed === null ? 'Tidak tersedia' : (t.sla_ttr_passed ? 'Terlewati' : 'Tidak terlewati')"></span></td>
+              </tr></template>
+              <tr x-show="irmRows('Incident').length===0"><td colspan="8" class="irm-empty">Tidak ada Incident untuk ditampilkan.</td></tr>
+            </tbody>
+          </table></div>
+          <div class="row irm-pagination" x-show="irmPages('Incident')>1">
+            <button class="btn" @click="irm.pages.Incident--" :disabled="irm.pages.Incident<=1">Sebelumnya</button>
+            <span class="meta" x-text="'Halaman ' + irm.pages.Incident + ' dari ' + irmPages('Incident')"></span>
+            <button class="btn" @click="irm.pages.Incident++" :disabled="irm.pages.Incident>=irmPages('Incident')">Berikutnya</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Request <span class="badge" x-text="irmRows('Request').length"></span></h2>
+          <div class="irm-table-wrap"><table class="irm-table">
+            <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th></tr></thead>
+            <tbody>
+              <template x-for="t in irmPageRows('Request')" :key="t.ref"><tr>
+                <td><div class="irm-ref" x-text="t.ref"></div><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
+                <td><span x-text="t.agent"></span><div class="meta" x-text="t.team"></div></td>
+                <td style="white-space:nowrap" x-text="t.assignment_date || '—'"></td>
+                <td style="white-space:nowrap" x-text="t.ttr_deadline || '—'"></td>
+                <td x-text="t.priority || '—'"></td>
+                <td style="white-space:nowrap" x-text="t.delay_time===null ? '—' : t.delay_time + ' hari'"></td>
+                <td><span class="badge" :class="t.status.toLowerCase()==='pending' ? 'pending' : ''" x-text="t.status || '—'"></span></td>
+              </tr></template>
+              <tr x-show="irmRows('Request').length===0"><td colspan="7" class="irm-empty">Tidak ada Request untuk ditampilkan.</td></tr>
+            </tbody>
+          </table></div>
+          <div class="row irm-pagination" x-show="irmPages('Request')>1">
+            <button class="btn" @click="irm.pages.Request--" :disabled="irm.pages.Request<=1">Sebelumnya</button>
+            <span class="meta" x-text="'Halaman ' + irm.pages.Request + ' dari ' + irmPages('Request')"></span>
+            <button class="btn" @click="irm.pages.Request++" :disabled="irm.pages.Request>=irmPages('Request')">Berikutnya</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </template>
+</main>
+
+<main x-show="page==='team-performance'" x-cloak>
+  <div class="toolbar tp-controls">
+    <label>Periode sebelumnya <input type="month" x-model="tp.prev"></label>
+    <label>Periode saat ini <input type="month" x-model="tp.cur"></label>
+    <button class="btn primary" @click="loadTp()" :disabled="tp.loading" x-text="tp.loading ? 'Memuat dari iTop…' : 'Tampilkan'"></button>
+    <button class="btn" @click="downloadPdf()" :disabled="!tp.data || tp.loading">Download PDF</button>
+    <span class="meta" x-show="tp.data" x-text="tp.data ? tp.data.total + ' tiket incident dari agent di Subordinate MDS Support Team' : ''"></span>
+  </div>
+  <div class="empty" x-show="tp.error" x-text="tp.error" style="color:var(--danger)"></div>
+  <div class="empty" x-show="!tp.data && !tp.error && !tp.loading">Pilih periode lalu klik <b>Tampilkan</b>.</div>
+
+  <template x-if="tp.data">
+    <div>
+      <section class="panel">
+        <h2>Trend Ticket Support Agent — Batch vs Non Batch</h2>
+        <div class="chart-wrap tall"><canvas id="tpBar"></canvas></div>
+        <div class="meta" style="margin-top:6px" x-text="'Perbandingan ' + tp.data.prev_month + ' vs ' + tp.data.cur_month + '. Klik batang untuk memfilter Daftar tiket (klik lagi untuk melepas).'"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Improvement Suggestion <span class="meta" style="display:inline" x-text="tp.imp.loading ? '(memuat…)' : (tp.imp.dirty ? '(belum disimpan)' : (tp.imp.saved !== null ? '(versi tersimpan)' : '(draf otomatis)'))"></span></h2>
+        <div class="meta" style="margin-bottom:6px" x-text="'CR berstatus closed pada ' + monthName(tp.data.cur) + ' (' + tp.imp.count + ' CR). Tujuan dibaca dari description, Requested by = organisasi caller.'"></div>
+        <div class="err" x-show="tp.imp.error" x-text="tp.imp.error" style="color:var(--danger)"></div>
+        <textarea class="summary" rows="12" x-model="tp.imp.text" @input="tp.imp.dirty = true" placeholder="Satu CR per baris (nomor ditambahkan otomatis di PDF)"></textarea>
+        <div class="row">
+          <button class="btn primary" @click="saveImp()" :disabled="tp.saving || tp.imp.loading">Simpan</button>
+          <button class="btn" @click="resetImp()" :disabled="tp.saving || tp.imp.loading">Reset ke draf otomatis</button>
+          <button class="btn" @click="loadImp(true)" :disabled="tp.imp.loading">Muat ulang dari iTop</button>
+          <span class="meta">Draf dibuat dari judul + awal description apa adanya (tanpa terjemahan); periksa dan ubah sebelum Download PDF. Satu baris = satu poin (halaman Improvement Suggestion di PDF).</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Summary untuk PDF <span class="meta" style="display:inline" x-text="tp.summaryDirty ? '(belum disimpan)' : (tp.data.summary_saved !== null ? '(versi tersimpan)' : '(otomatis)')"></span></h2>
+        <textarea class="summary" rows="9" x-model="tp.summary" @input="tp.summaryDirty = true" placeholder="Satu poin per baris"></textarea>
+        <div class="row">
+          <button class="btn primary" @click="saveSummary()" :disabled="tp.saving">Simpan summary</button>
+          <button class="btn" @click="resetSummary()" :disabled="tp.saving">Reset ke otomatis</button>
+          <span class="meta">Satu baris = satu poin di halaman 1 PDF. Poin otomatis dibuat dari isu dan job yang paling sering berulang; ubah sesuai kebutuhan sebelum Download PDF.</span>
+        </div>
+      </section>
+
+      <div class="two">
+        <section class="panel">
+          <h2>Batch <span class="meta" style="display:inline" x-text="'(' + tp.data.batch.total + ' tiket)'"></span></h2>
+          <div class="chart-wrap tall"><canvas id="tpBatch"></canvas></div>
+          <table class="tbl" style="margin-top:10px">
+            <thead><tr><th>Top 4 Incident – Batch</th><th class="n">Jumlah</th></tr></thead>
+            <tbody><template x-for="r in tp.data.batch.top" :key="r.label"><tr><td>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span x-text="r.label"></span><button class="btn tp-root-solution" x-show="r.label !== 'Lainnya'" @click="toggleTopDetail('batch', r)" x-text="tp.topDetail === ('batch:' + r.label) ? 'Tutup detail' : 'Lihat root cause &amp; solution'"></button></div>
+              <div class="tp-ticket-list" style="margin-top:8px" x-show="tp.topDetail === ('batch:' + r.label)" x-cloak>
+                <template x-for="ticket in topIncidentDetails('batch', r)" :key="ticket.ref"><article class="tp-ticket-detail"><div class="tp-ticket-head"><b x-text="ticket.ref"></b><span class="tp-ticket-date" x-text="ticket.date || 'Tanggal tidak tersedia'"></span></div><div class="tp-ticket-field"><b>Root cause: </b><span x-text="ticket.root_cause || 'Tidak dicatat pada tiket.'"></span></div><div class="tp-ticket-field"><b>Solution: </b><span x-text="ticket.solution || 'Tidak dicatat pada tiket.'"></span></div></article></template>
+                <div class="meta" x-show="!topIncidentDetails('batch', r).length">Tidak ada tiket terkait dalam periode laporan.</div>
+              </div>
+            </td><td class="n" x-text="r.count"></td></tr></template></tbody>
+          </table>
+        </section>
+        <section class="panel">
+          <h2>Non Batch <span class="meta" style="display:inline" x-text="'(' + tp.data.non_batch.total + ' tiket)'"></span></h2>
+          <div class="chart-wrap tall"><canvas id="tpNon"></canvas></div>
+          <table class="tbl" style="margin-top:10px">
+            <thead><tr><th>Top 4 Incident – Non Batch</th><th class="n">Jumlah</th></tr></thead>
+            <tbody><template x-for="r in tp.data.non_batch.top" :key="r.label"><tr><td>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span x-text="r.label"></span><button class="btn tp-root-solution" x-show="r.label !== 'Lainnya'" @click="toggleTopDetail('non_batch', r)" x-text="tp.topDetail === ('non_batch:' + r.label) ? 'Tutup detail' : 'Lihat root cause &amp; solution'"></button></div>
+              <div class="tp-ticket-list" style="margin-top:8px" x-show="tp.topDetail === ('non_batch:' + r.label)" x-cloak>
+                <template x-for="ticket in topIncidentDetails('non_batch', r)" :key="ticket.ref"><article class="tp-ticket-detail"><div class="tp-ticket-head"><b x-text="ticket.ref"></b><span class="tp-ticket-date" x-text="ticket.date || 'Tanggal tidak tersedia'"></span></div><div class="tp-ticket-field"><b>Root cause: </b><span x-text="ticket.root_cause || 'Tidak dicatat pada tiket.'"></span></div><div class="tp-ticket-field"><b>Solution: </b><span x-text="ticket.solution || 'Tidak dicatat pada tiket.'"></span></div></article></template>
+                <div class="meta" x-show="!topIncidentDetails('non_batch', r).length">Tidak ada tiket terkait dalam periode laporan.</div>
+              </div>
+            </td><td class="n" x-text="r.count"></td></tr></template></tbody>
+          </table>
+          <div class="meta" style="margin-top:6px" x-show="tp.data.non_batch.no_issue" x-text="tp.data.non_batch.no_issue + ' tiket tanpa Error Kriteria sesuai template (tidak dihitung di Top 4).'"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2 id="tpList" x-text="'Daftar tiket (' + tpRows.length + ')'"></h2>
+        <div class="toolbar">
+          <input type="search" placeholder="Cari tiket, judul, atau agent…" x-model="tp.q" @input="tp.page = 1">
+          <select x-model="tp.sup" class="btn" @change="tp.page = 1">
+            <option value="">Semua Supervisor</option>
+            <template x-for="n in tp.data.supervisors" :key="n"><option :value="n" x-text="n.replace(/^EXT /,'')"></option></template>
+          </select>
+          <select x-model="tp.month" class="btn" @change="tp.page = 1">
+            <option value="">Semua bulan</option>
+            <template x-for="m in tp.data.months" :key="m.month"><option :value="m.month" x-text="monthName(m.month)"></option></template>
+          </select>
+          <select x-model="tp.kind" class="btn" @change="tp.page = 1">
+            <option value="all">Semua</option><option value="batch">Batch</option><option value="non">Non Batch</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Tiket</th><th>Tanggal</th><th>Agent</th><th>Supervisor</th><th>Tipe</th><th style="min-width:150px">Team</th><th style="min-width:240px">Judul tiket</th><th style="min-width:300px">Solution</th></tr></thead>
+          <tbody>
+            <template x-for="t in tpPaged" :key="t.ref">
+              <tr :class="t.sla_ttr_passed && 'sla'">
+                <td style="white-space:nowrap"><span x-text="t.ref"></span> <span class="badge red" x-show="t.sla_ttr_passed" title="SLA TTR passed">SLA</span></td><td style="white-space:nowrap" x-text="t.start_date"></td>
+                <td x-text="t.agent.replace(/^EXT /,'')"></td>
+                <td x-text="(t.supervisor || '').replace(/^EXT /,'')"></td>
+                <td x-text="t.batch ? 'Batch' : 'Non Batch'"></td>
+                <td>
+                  <select :class="t.team_edited && 'edited'" :value="t.team" @change="saveOverride(t, { team: $event.target.value })" :disabled="tp.saving">
+                    <template x-for="n in tp.data.teams" :key="n"><option :value="n" :selected="n === t.team" x-text="n"></option></template>
+                  </select>
+                </td>
+                <td><div style="max-width:300px;word-break:break-word" x-text="t.raw_title"></div></td>
+                <td>
+                  <div class="sol" x-text="t.solution || '—'"></div>
+                  <div class="lbl">Label laporan: <b :style="t.title_edited && 'color:var(--primary)'" x-text="t.title || '—'"></b>
+                    <button class="link" @click="editLabel(t)" :disabled="tp.saving" title="Ubah label laporan">ubah</button>
+                    <button class="link del" x-show="t.title_edited" @click="saveOverride(t, { title: '' })" :disabled="tp.saving">reset</button>
+                  </div>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        </div>
+        <div class="row" style="justify-content:center" x-show="tpRows.length">
+          <button class="btn" @click="tp.page = 1" :disabled="tp.page <= 1" title="Halaman pertama">«</button>
+          <button class="btn" @click="tp.page--" :disabled="tp.page <= 1">‹ Sebelumnya</button>
+          <span class="meta" x-text="'Halaman ' + Math.min(tp.page, tpPages) + ' dari ' + tpPages + ' · ' + tpRows.length + ' tiket'"></span>
+          <button class="btn" @click="tp.page++" :disabled="tp.page >= tpPages">Berikutnya ›</button>
+          <button class="btn" @click="tp.page = tpPages" :disabled="tp.page >= tpPages" title="Halaman terakhir">»</button>
+          <label class="meta">Per halaman
+            <select x-model.number="tp.size" class="btn" @change="tp.page = 1"><option>10</option><option>25</option><option>50</option><option>100</option></select>
+          </label>
+        </div>
+        <div class="empty" x-show="!tpRows.length">Tidak ada tiket yang cocok.</div>
+        <div class="meta" style="margin-top:8px">Baris merah = SLA TTR passed. Judul tiket tidak dapat diubah; kolom Solution berisi isi asli dari iTop. Urutan: SLA TTR passed di paling atas, lalu tiket terbaru. Label laporan: Batch = judul job yang sudah dibersihkan; Non Batch = Error Kriteria dari solution (kosong bila tidak sesuai template); klik "ubah" untuk mengoreksi, "reset" untuk kembali ke otomatis. Team berwarna biru sudah diubah manual.</div>
+      </section>
+    </div>
+  </template>
+</main>
+
+<main x-show="page==='agent-workloads'" x-cloak>
+  <div class="kpis">
+    <div class="kpi"><div class="v" x-text="agentRows.length"></div><div class="l">Agent dengan WO/tiket aktif</div></div>
+    <div class="kpi"><div class="v" x-text="agentRows.reduce((n,a)=>n+a.open_count,0)"></div><div class="l">Total WO open</div></div>
+    <div class="kpi"><div class="v" x-text="agentRows.reduce((n,a)=>n+a.tickets.length,0)"></div><div class="l">Tiket aktif (Incident/Request)</div></div>
+    <div class="kpi" :class="agentRows.some(a=>a.clash_count) && 'bad'"><div class="v" x-text="agentRows.filter(a=>a.clash_count).length"></div><div class="l">Agent dengan jadwal bentrok</div></div>
+  </div>
+  <div class="toolbar">
+    <input type="search" placeholder="Cari agent, tiket, atau work order…" x-model="agentFilter">
+    <select x-model="agentTeam" aria-label="Filter team" style="padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);min-width:180px">
+      <option value="">Semua team</option>
+      <template x-for="team in agentTeams" :key="team"><option :value="team" x-text="team"></option></template>
+    </select>
+    <label class="meta" style="gap:6px"><input type="checkbox" x-model="agentOnlyClashes"> Hanya agent dengan bentrok</label>
+    <button class="btn" @click="loadAgentWorkloads()" :disabled="agentLoading" x-text="agentLoading ? 'Memuat…' : 'Muat ulang'"></button>
+  </div>
+  <div class="meta" style="margin-bottom:12px">Garis putus-putus menunjukkan hari ini. Bar biru = CR (bagian biru tua = progress); bar kuning = tiket Incident/Request aktif dari assignment sampai hari ini; bar merah = jadwal bentrok; garis merah pada bar tiket = TTR sudah lewat. Klik nomor CR untuk detail work order, klik bar tiket untuk detail tiket. Bila satu agent punya lebih dari 3 tiket, tiket digabung menjadi satu bar berisi jumlah tiket — klik untuk melihat daftarnya.</div>
+  <div class="empty" x-show="agentLoading">Memuat daftar workload…</div>
+  <div class="empty" x-show="!agentLoading && !agentRows.length">Tidak ada work order atau tiket aktif untuk ditampilkan.</div>
+  <template x-for="group in agentGroups" :key="group.team">
+    <div class="agent-team-group">
+    <h2 class="agent-team-heading" x-text="group.team"></h2>
+    <template x-for="a in group.agents" :key="a.agent">
+    <section class="panel agent-board">
+      <div class="agent-board-head">
+        <div><div class="cr-title" x-text="a.agent.replace(/^EXT /,'')"></div><div class="agent-team" x-text="a.team || 'Team tidak diketahui'"></div></div>
+        <span class="badge" :class="a.clash_count && 'red'" x-text="a.open_count + ' WO open' + (a.tickets.length ? ' · ' + a.tickets.length + ' tiket' : '') + (a.clash_count ? ' · ' + a.clash_count + ' bentrok' : '')"></span>
+      </div>
+      <div class="agent-gantt" x-show="a.crs.length || a.tickets.length">
+        <div class="agent-gantt-inner">
+        <div class="agent-x-axis">
+          <span x-text="fmt(agentDateBounds(a).min)"></span><span x-text="fmt(agentDateBounds(a).mid)"></span><span x-text="fmt(agentDateBounds(a).max)"></span>
+        </div>
+        <div class="agent-plot">
+          <div class="agent-today-line" :style="agentTodayStyle(a)"></div>
+          <template x-for="cr in a.crs" :key="cr.ticket">
+            <div class="agent-cr-row">
+              <div class="agent-cr-label"><button @click="open(cr.ticket)" x-text="cr.ticket"></button><small x-text="cr.description || 'Title CR tidak tersedia'"></small></div>
+              <div class="agent-cr-track">
+                <div class="agent-cr-bar" :class="cr.clash && 'clash'" :style="agentCrBarStyle(a,cr)" @click="open(cr.ticket)" :title="cr.ticket + ' · ' + fmt(cr.start_date) + ' → ' + fmt(cr.end_date) + ' · ' + cr.progress + '%' + (cr.clash ? ' · Bentrok' : '')"><i class="agent-cr-progress" :style="'width:'+cr.progress+'%'"></i></div>
+              </div>
+            </div>
+          </template>
+          <template x-for="row in agentTicketRows(a)" :key="row.key">
+            <div class="agent-cr-row">
+              <div class="agent-cr-label">
+                <button @click="row.aggregate ? openTicketGroup(a, row) : openTicket(row.tickets[0].ref)" x-text="row.label"></button>
+                <small x-text="row.sub"></small>
+              </div>
+              <div class="agent-cr-track">
+                <div class="agent-ticket-bar" :class="{ aggregate: row.aggregate, clash: row.clash, ttr: row.ttr }" :style="agentItemBarStyle(a, row.start, row.end)" @click="row.aggregate ? openTicketGroup(a, row) : openTicket(row.tickets[0].ref)" :title="row.tip">
+                  <span class="agent-ticket-count" x-show="row.aggregate" x-text="row.tickets.length"></span>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+        </div>
+      </div>
+    </section>
+    </template>
+    </div>
+  </template>
+</main>
+
+<main x-show="page==='dashboard'">
   <section class="kpis" x-show="summary">
     <div class="kpi"><div class="v" x-text="summary?.total_cr"></div><div class="l">CR aktif</div></div>
     <div class="kpi"><div class="v" x-text="summary?.open_wo"></div><div class="l">Work order open</div></div>
-    <div class="kpi" :class="summary?.overdue_cr && 'bad'"><div class="v" x-text="summary?.overdue_cr"></div><div class="l">CR melewati deadline</div></div>
-    <div class="kpi" :class="summary?.overdue_wo && 'bad'"><div class="v" x-text="summary?.overdue_wo"></div><div class="l">WO melewati deadline</div></div>
+    <div class="kpi clickable" :class="summary?.overdue_cr && 'bad'" role="button" tabindex="0" @click="setOverdueFilter('cr')" @keydown.enter="setOverdueFilter('cr')" @keydown.space.prevent="setOverdueFilter('cr')" title="Tampilkan hanya CR yang melewati deadline">
+      <div class="v" x-text="summary?.overdue_cr"></div><div class="l">CR melewati deadline</div>
+    </div>
+    <div class="kpi clickable" :class="summary?.overdue_wo && 'bad'" role="button" tabindex="0" @click="setOverdueFilter('wo')" @keydown.enter="setOverdueFilter('wo')" @keydown.space.prevent="setOverdueFilter('wo')" title="Tampilkan CR yang memiliki work order melewati deadline">
+      <div class="v" x-text="summary?.overdue_wo"></div><div class="l">WO melewati deadline</div>
+    </div>
+    <div class="kpi clickable" :class="clashingAgents.length && 'bad'" role="button" tabindex="0" @click="showClashingAgents()" @keydown.enter="showClashingAgents()" @keydown.space.prevent="showClashingAgents()" title="Tampilkan agent yang jadwalnya bentrok">
+      <div class="v" x-text="clashingAgents.length"></div><div class="l">Agent dengan jadwal bentrok</div>
+    </div>
   </section>
 
   <section class="panel" x-show="summary && summary.total_cr">
-    <h2>Jumlah CR per phase saat ini</h2>
+    <h2 x-text="chartTitle"></h2>
     <div class="chart-wrap"><canvas id="phaseChart"></canvas></div>
   </section>
 
   <div class="toolbar">
     <input type="search" placeholder="Cari ticket, deskripsi, atau agent…" x-model="q">
-    <label><input type="checkbox" x-model="onlyOverdue"> Hanya yang terlambat</label>
+    <label><input type="checkbox" :checked="overdueFilter==='cr'" @change="setOverdueFilter($event.target.checked ? 'cr' : '')"> Hanya CR melewati deadline</label>
+    <span class="badge red" x-show="overdueFilter==='wo'">CR dengan WO melewati deadline</span>
+    <button class="link" x-show="overdueFilter" @click="setOverdueFilter('')">Hapus filter deadline</button>
     <select x-model="phaseFilter" class="btn">
       <option value="">Semua phase</option>
       <template x-for="p in summary?.per_phase || []" :key="p.phase"><option :value="p.phase" x-text="p.label"></option></template>
@@ -115,17 +572,25 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
   <template x-for="cr in filtered" :key="cr.ticket">
     <article class="cr" :class="cr.overdue && 'overdue'">
       <div class="cr-head" @click="open(cr.ticket)">
-        <div class="cr-title"><span x-text="cr.ticket"></span><small x-text="cr.description || '—'"></small></div>
+        <div class="cr-title"><span><span x-text="cr.ticket"></span> <em class="period" x-text="fmtPeriod(cr)"></em></span><small x-text="cr.description || '—'"></small></div>
         <div style="text-align:right">
-          <span class="badge" :class="cr.overdue && 'red'" x-text="cr.overdue ? 'Terlambat · ' + cr.current_phase_label : cr.current_phase_label"></span>
+          <span class="badge" :class="cr.overdue && 'red'" x-text="cr.overdue ? overdueText(cr.overdue_days) + ' · ' + cr.current_phase_label : cr.current_phase_label"></span>
+          <span class="badge red" x-show="overdueFilter==='wo' && cr.phases.some(p=>p.overdue)">WO melewati deadline</span>
         </div>
       </div>
       <div class="steps">
-        <template x-for="p in cr.phases" :key="p.phase">
-          <button class="step" :class="[p.state, p.overdue && 'overdue', p.parallel && 'parallel']" :disabled="p.state==='none'" @click="open(cr.ticket, p.phase)">
-            <div class="n" x-text="p.label + (p.parallel ? ' ∥' : '')"></div>
-            <div class="s" x-text="p.state==='none' ? 'n/a' : p.wo_closed + '/' + p.wo_total + ' WO'"></div>
-          </button>
+        <template x-for="g in stepGroups(cr.phases)" :key="g.key">
+          <div class="stepcol">
+            <div class="phase-today-line" :style="phaseTodayStyle(g, stepGroups(cr.phases))" :title="'Hari ini · ' + fmt(todayKey())"></div>
+            <template x-for="p in g.items" :key="p.phase">
+              <button class="step" :class="[p.state, p.overdue && 'overdue', p.parallel && 'parallel']" :disabled="p.state==='none'" @click="open(cr.ticket, p.phase)">
+                <div class="n" x-text="p.label + (p.parallel ? ' ∥' : '')"></div>
+                <div class="s" x-text="p.state==='none' ? 'n/a' : p.wo_closed + '/' + p.wo_total + ' WO'"></div>
+                <div class="s od" x-show="p.overdue" x-text="overdueText(p.overdue_days)"></div>
+                <div class="s phase-dates" x-text="p.start_date && p.end_date ? fmt(p.start_date) + ' – ' + fmt(p.end_date) : ''"></div>
+              </button>
+            </template>
+          </div>
         </template>
       </div>
       <div class="bar"><i :style="'width:'+cr.progress+'%'"></i></div>
@@ -135,7 +600,30 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
       </div>
     </article>
   </template>
+  <section class="panel" style="margin-top:18px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0">Problem List Open</h2>
+      <div class="meta" x-show="problemList.data" x-text="problemList.data ? problemList.data.total + ' open · snapshot sync ' + (problemList.data.synced_at ? fmtTime(problemList.data.synced_at) : 'belum tersedia') : ''"></div>
+      <a class="btn" x-show="problemList.data?.synced_at" href="/api/problem-list-open/export.xlsx" download>Download Excel</a>
+    </div>
+    <div class="empty" x-show="problemList.error" x-text="problemList.error"></div>
+    <div class="empty" x-show="problemList.loading && !problemList.data">Memuat daftar problem…</div>
+    <div class="empty" x-show="!problemList.loading && problemList.data && !problemList.data.synced_at">Belum ada snapshot Problem. Klik <b>Sync dari iTop</b> untuk mengambil data.</div>
+    <div class="empty" x-show="!problemList.loading && problemList.data?.synced_at && !problemList.data.problems.length">Tidak ada problem berstatus New atau Assigned untuk agent subordinate.</div>
+    <div style="overflow-x:auto" x-show="problemList.data && problemList.data.problems.length">
+      <table class="tbl problem-list-table" style="margin-top:8px">
+        <thead><tr><th>No tiket</th><th>Title</th><th>Status</th><th>Priority</th><th>Service Category</th><th>Assignment Date</th><th>Agent</th><th>Related Change</th></tr></thead>
+        <tbody><template x-for="p in problemList.data?.problems || []" :key="p.ref"><tr>
+          <td><button class="link" style="font-family:ui-monospace,monospace;font-weight:700" @click="openProblem(p)" x-text="p.ref || '—'"></button></td>
+          <td x-text="p.title || '—'"></td><td x-text="p.status || '—'"></td><td x-text="p.priority || '—'"></td>
+          <td x-text="p.service_category || '—'"></td><td x-text="fmt(p.assignment_date) || '—'"></td><td x-text="p.agent || '—'"></td><td x-text="p.related_change || '—'"></td>
+        </tr></template></tbody>
+      </table>
+    </div>
+  </section>
 </main>
+</div>
+</div>
 
 <template x-if="detail">
   <div>
@@ -150,11 +638,17 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
       </div>
 
       <div class="steps">
-        <template x-for="p in detail.phases" :key="p.phase">
-          <button class="step" :class="[p.state, p.overdue && 'overdue', p.parallel && 'parallel', selPhase===p.phase && 'sel']" :disabled="p.state==='none'" @click="selPhase = (selPhase===p.phase ? null : p.phase)">
-            <div class="n" x-text="p.label + (p.parallel ? ' ∥' : '')"></div>
-            <div class="s" x-text="p.state==='none' ? 'n/a' : fmt(p.start_date) + ' – ' + fmt(p.end_date)"></div>
-          </button>
+        <template x-for="g in stepGroups(detail.phases)" :key="g.key">
+          <div class="stepcol">
+            <div class="phase-today-line" :style="phaseTodayStyle(g, stepGroups(detail.phases))" :title="'Hari ini · ' + fmt(todayKey())"></div>
+            <template x-for="p in g.items" :key="p.phase">
+              <button class="step" :class="[p.state, p.overdue && 'overdue', p.parallel && 'parallel', selPhase===p.phase && 'sel']" :disabled="p.state==='none'" @click="selPhase = (selPhase===p.phase ? null : p.phase)">
+                <div class="n" x-text="p.label + (p.parallel ? ' ∥' : '')"></div>
+                <div class="s" x-text="p.state==='none' ? 'n/a' : fmt(p.start_date) + ' – ' + fmt(p.end_date)"></div>
+                <div class="s od" x-show="p.overdue" x-text="overdueText(p.overdue_days)"></div>
+              </button>
+            </template>
+          </div>
         </template>
       </div>
 
@@ -165,11 +659,42 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
               <div class="wo-name" x-text="wo.name"></div>
               <div class="meta"><span x-text="wo.agent || 'Belum ada agent'"></span></div>
             </div>
-            <span class="badge" :class="wo.overdue && 'red'" x-text="wo.overdue ? 'Terlambat' : wo.status"></span>
+            <span class="badge" :class="wo.overdue && 'red'" x-text="wo.overdue ? overdueText(wo.overdue_days) : wo.status"></span>
           </div>
           <div class="gantt"><i :style="ganttStyle(wo)"></i></div>
           <div class="meta"><span x-text="fmt(wo.start_date) + ' → ' + fmt(wo.end_date)"></span></div>
-          <textarea placeholder="Catatan progress…" x-model="drafts[wo.id].notes"></textarea>
+          <div class="log" x-show="wo.itop_logs.length">
+            <div class="t">Log iTop (2 terakhir)</div>
+            <template x-for="(g, i) in wo.itop_logs" :key="i">
+              <div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-text="g.message"></span></div>
+            </template>
+          </div>
+          <div class="log" x-show="wo.logs.length">
+            <div class="t">Riwayat update</div>
+            <template x-for="g in wo.logs" :key="g.id ?? 'legacy'">
+              <div>
+                <template x-if="!editing || editing.id !== g.id">
+                  <span>• <span x-text="fmtTime(g.created_at)"></span><span x-show="g.progress !== null" x-text="' — ' + g.progress + '%'"></span><span x-show="g.notes" x-text="' — ' + g.notes"></span>
+                    <span class="acts" x-show="g.id !== null">
+                      <button class="link" @click="startEdit(g)" :disabled="busy">Edit</button>
+                      <button class="link del" @click="deleteLog(g)" :disabled="busy">Hapus</button>
+                    </span>
+                  </span>
+                </template>
+                <template x-if="editing && editing.id === g.id">
+                  <div class="edit">
+                    <textarea x-model="editing.notes" placeholder="Catatan…"></textarea>
+                    <div class="row">
+                      <label>Progress <input type="number" min="0" max="100" x-model.number="editing.progress"> %</label>
+                      <button class="btn primary" @click="saveEdit()" :disabled="busy">Simpan</button>
+                      <button class="btn" @click="editing=null">Batal</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+          <textarea placeholder="Catatan progress baru…" x-model="drafts[wo.id].notes"></textarea>
           <div class="row">
             <label>Progress <input type="number" min="0" max="100" x-model.number="drafts[wo.id].progress"> %</label>
             <button class="btn primary" @click="save(wo)" :disabled="busy">Simpan</button>
@@ -182,22 +707,511 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
   </div>
 </template>
 
+<template x-if="problemDetail.open">
+  <div class="problem-modal" @click.self="problemDetail.open=false">
+    <section class="problem-dialog" role="dialog" aria-modal="true" :aria-label="'Problem ' + (problemDetail.data?.ref || '')">
+      <div class="row" style="justify-content:space-between;margin:0">
+        <div><h2 x-text="problemDetail.data?.ref || 'Detail Problem'"></h2><div class="meta" x-text="problemDetail.data?.title || ''"></div></div>
+        <button class="btn" @click="problemDetail.open=false">Tutup</button>
+      </div>
+      <div class="empty" x-show="problemDetail.loading">Memuat detail problem…</div>
+      <div class="empty" x-show="problemDetail.error" x-text="problemDetail.error"></div>
+      <template x-if="problemDetail.data">
+        <div>
+          <h3>Description</h3><div class="problem-description" x-html="sanitizeProblemDescription(problemDetail.data.description || 'Tidak ada description.')"></div>
+          <div class="row"><span class="badge" x-text="'Impact: ' + (problemDetail.data.impact || '—')"></span><span class="badge" x-text="'Urgency: ' + (problemDetail.data.urgency || '—')"></span><span class="badge" x-text="'Priority: ' + (problemDetail.data.priority || '—')"></span></div>
+          <template x-if="problemDetail.data.work_orders.length"><div>
+            <h3>List Work Orders</h3><div class="problem-table-wrap"><table class="tbl"><thead><tr><th>Work Order</th><th>Status</th><th>Start date</th><th>End date</th><th>Agent</th></tr></thead><tbody>
+              <template x-for="(w, i) in problemDetail.data.work_orders" :key="i"><tr><td x-text="w.title || '—'"></td><td x-text="w.status || '—'"></td><td x-text="fmt(w.start_date)"></td><td x-text="fmt(w.end_date)"></td><td x-text="w.agent || '—'"></td></tr></template>
+            </tbody></table></div>
+          </div></template>
+          <template x-if="problemDetail.data.related_tickets.length"><div>
+            <h3>Related Incident / Request</h3><div class="problem-table-wrap"><table class="tbl"><thead><tr><th>Jenis</th><th>No tiket</th><th>Title</th><th>Status</th></tr></thead><tbody>
+              <template x-for="(t, i) in problemDetail.data.related_tickets" :key="i"><tr><td x-text="t.type"></td><td x-text="t.ref || '—'"></td><td x-text="t.title || '—'"></td><td x-text="t.status || '—'"></td></tr></template>
+            </tbody></table></div>
+          </div></template>
+          <template x-if="problemDetail.data.logs.length"><div>
+            <h3>2 Log Terakhir</h3><div class="log"><template x-for="(g, i) in problemDetail.data.logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-text="g.message"></span></div></template></div>
+          </div></template>
+        </div>
+      </template>
+    </section>
+  </div>
+</template>
+
+<template x-if="ticketDetail.open">
+  <div class="problem-modal" @click.self="ticketDetail.open=false">
+    <section class="problem-dialog" role="dialog" aria-modal="true" :aria-label="'Tiket ' + (ticketDetail.data?.ref || '')">
+      <div class="row" style="justify-content:space-between;margin:0">
+        <div><h2 x-text="ticketDetail.data?.ref || 'Detail Tiket'"></h2><div class="meta" x-text="ticketDetail.data?.title || ''"></div></div>
+        <button class="btn" @click="ticketDetail.open=false">Tutup</button>
+      </div>
+      <div class="empty" x-show="ticketDetail.loading">Memuat detail tiket…</div>
+      <div class="empty" x-show="ticketDetail.error" x-text="ticketDetail.error"></div>
+      <template x-if="ticketDetail.data">
+        <div>
+          <div class="row"><span class="badge" x-text="'Tipe: ' + ticketDetail.data.type"></span><span class="badge" x-text="'Status: ' + ticketDetail.data.status"></span><span class="badge" x-text="'Priority: ' + (ticketDetail.data.priority || '—')"></span><span class="badge" :class="ticketDetail.data.ttr_deadline && ticketDetail.data.ttr_deadline < todayKey() && 'red'" x-text="'TTR deadline: ' + (fmt(ticketDetail.data.ttr_deadline) || '—')"></span><span class="badge" x-text="'SLA TTR: ' + (ticketDetail.data.sla_ttr_passed == null ? '—' : (ticketDetail.data.sla_ttr_passed ? 'Passed' : 'Belum'))"></span></div>
+          <div class="row"><span class="badge" x-text="'Agent: ' + (ticketDetail.data.agent || '—')"></span><span class="badge" x-text="'Team: ' + (ticketDetail.data.team || '—')"></span><span class="badge" x-text="'Organization: ' + (ticketDetail.data.organization || '—')"></span></div>
+          <div class="row"><span class="badge" x-text="'Start date: ' + (fmt(ticketDetail.data.start_date) || '—')"></span><span class="badge" x-text="'Assignment: ' + (fmt(ticketDetail.data.assignment_date) || '—')"></span><span class="badge" x-text="'Delay: ' + (ticketDetail.data.delay_days == null ? '—' : ticketDetail.data.delay_days + ' hari')"></span></div>
+          <h3>Description</h3><div class="problem-description" x-html="sanitizeProblemDescription(ticketDetail.data.description || 'Tidak ada description.')"></div>
+          <template x-if="ticketDetail.data.public_logs.length"><div>
+            <h3>Public log</h3>
+            <div class="log"><template x-for="(g, i) in ticketDetail.data.public_logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
+          </div></template>
+          <template x-if="ticketDetail.data.private_logs.length"><div>
+            <h3>Private log</h3>
+            <div class="log"><template x-for="(g, i) in ticketDetail.data.private_logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
+          </div></template>
+          <div class="meta" x-show="!ticketDetail.data.public_logs.length && !ticketDetail.data.private_logs.length">Tidak ada public/private log.</div>
+          <div class="meta" x-text="'Snapshot sync: ' + fmtTime(ticketDetail.data.synced_at)"></div>
+        </div>
+      </template>
+    </section>
+  </div>
+</template>
+
+<template x-if="ticketGroup.open">
+  <div class="problem-modal" @click.self="ticketGroup.open=false">
+    <section class="problem-dialog" role="dialog" aria-modal="true" :aria-label="'Daftar tiket ' + (ticketGroup.agent?.agent || '')">
+      <div class="row" style="justify-content:space-between;margin:0">
+        <div><h2 x-text="'Tiket aktif — ' + (ticketGroup.agent?.agent || '')"></h2><div class="meta" x-text="ticketGroup.row?.tickets.length + ' tiket Incident/Request digabung dalam satu bar'"></div></div>
+        <button class="btn" @click="ticketGroup.open=false">Tutup</button>
+      </div>
+      <div class="problem-table-wrap"><table class="tbl"><thead><tr><th>Jenis</th><th>No tiket</th><th>Title</th><th>Status</th><th>Assignment</th><th>Delay</th><th>TTR deadline</th></tr></thead><tbody>
+        <template x-for="t in (ticketGroup.row?.tickets || [])" :key="t.ref"><tr style="cursor:pointer" @click="openTicket(t.ref)"><td x-text="t.type"></td><td x-text="t.ref"></td><td x-text="t.title"></td><td x-text="t.status"></td><td x-text="fmt(t.assignment_date)"></td><td x-text="t.delay_days == null ? '—' : t.delay_days + ' hari'"></td><td :style="t.ttr_overdue ? 'color:var(--danger);font-weight:700' : ''" x-text="fmt(t.ttr_deadline)"></td></tr></template>
+      </tbody></table></div>
+    </section>
+  </div>
+</template>
+
 <div class="toast" x-show="toast" x-text="toast" x-transition></div>
 
 <script>
 let phaseChart = null;
+const tpCharts = {};
+const TP_COLORS = ['#4a7ebb', '#9bbb59', '#4bacc6', '#264478', '#f79646', '#8064a2', '#c0504d', '#7f7f7f', '#bfa24b', '#2b8a6e', '#b5651d'];
+const TP_BATCH = '#156082', TP_NON = '#e97132';
+const monthLabel = m => { const [y, mo] = m.split('-'); return new Date(+y, +mo - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }); };
+const valueLabels = color => ({ id: 'valueLabels', afterDatasetsDraw(ch) {
+  const c = ch.ctx; c.save(); c.fillStyle = color; c.font = '12px sans-serif'; c.textAlign = 'center';
+  ch.data.datasets.forEach((ds, i) => ch.getDatasetMeta(i).data.forEach((bar, j) => c.fillText(ds.data[j], bar.x, bar.y - 4)));
+  c.restore();
+} });
+const whiteBg = { id: 'whiteBg', beforeDraw(ch) {
+  const c = ch.ctx; c.save(); c.globalCompositeOperation = 'destination-over'; c.fillStyle = '#fff'; c.fillRect(0, 0, ch.width, ch.height); c.restore();
+} };
+// Konfigurasi chart Team Performance; forPdf = render statis tema terang untuk PDF
+// Data label pie: nama kategori + persentase. Best fit: di dalam irisan bila muat, kalau tidak di luar dengan leader line.
+function pieLabels(names, forPdf) {
+  const wrap = (str, max) => { const out = []; let cur = '';
+    for (const w of String(str).split(/\s+/).flatMap(w => w.match(/.{1,14}/g) || [])) { if (cur && (cur + ' ' + w).length > max) { out.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }
+    if (cur) out.push(cur); return out.slice(0, 3); };
+  return { id: 'pieLabels', afterDatasetsDraw(ch) {
+    const meta = ch.getDatasetMeta(0), vals = ch.data.datasets[0].data, total = vals.reduce((a, b) => a + b, 0) || 1;
+    const c = ch.ctx, fs = forPdf ? 11 : 12, lh = fs + 2, outs = [];
+    c.save(); c.font = fs + 'px sans-serif'; c.textBaseline = 'middle';
+    meta.data.forEach((arc, i) => {
+      if (!vals[i]) return;
+      const lines = wrap(names[i], 16).concat(Math.round(vals[i] / total * 100) + '%');
+      const w = Math.max(...lines.map(l => c.measureText(l).width)), h = lines.length * lh;
+      const mid = (arc.startAngle + arc.endAngle) / 2, cos = Math.cos(mid), sin = Math.sin(mid), r = arc.outerRadius;
+      const chord = 2 * r * 0.6 * Math.sin(Math.min(arc.endAngle - arc.startAngle, Math.PI) / 2);
+      if (chord >= w + 6 && h <= r * 0.7) {            // muat di dalam irisan
+        c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.55)'; c.fillStyle = '#fff';
+        lines.forEach((l, k) => { const x = arc.x + cos * r * 0.6, y = arc.y + sin * r * 0.6 - h / 2 + lh * (k + 0.5); c.strokeText(l, x, y); c.fillText(l, x, y); });
+      } else outs.push({ arc, lines, h, cos, sin, r, right: cos >= 0, y: arc.y + sin * (r + 16) });
+    });
+    for (const side of [true, false]) {                // cegah label luar saling menimpa
+      const g = outs.filter(o => o.right === side).sort((a, b) => a.y - b.y);
+      g.forEach((o, i) => { if (i && o.y - g[i - 1].y < (o.h + g[i - 1].h) / 2 + 2) o.y = g[i - 1].y + (o.h + g[i - 1].h) / 2 + 2; });
+    }
+    for (const o of outs) {
+      const x0 = o.arc.x + o.cos * o.r, y0 = o.arc.y + o.sin * o.r, x1 = o.arc.x + o.cos * (o.r + 14), y1 = o.arc.y + o.sin * (o.r + 14);
+      const dy = o.y - o.arc.y, hw = Math.abs(dy) < o.r ? Math.sqrt(o.r * o.r - dy * dy) : 0;   // label luar tidak menutupi pie
+      const x2 = o.arc.x + (o.right ? 1 : -1) * Math.max(Math.abs(x1 - o.arc.x) + 12, hw + 14);
+      c.strokeStyle = '#8a8f98'; c.lineWidth = 1; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(x2, o.y); c.stroke();
+      c.textAlign = o.right ? 'left' : 'right'; c.fillStyle = ch.options.plugins.pieLabels.color;
+      o.lines.forEach((l, k) => c.fillText(l, x2 + (o.right ? 4 : -4), o.y - o.h / 2 + lh * (k + 0.5)));
+    }
+    c.restore();
+  } };
+}
+function tpConfigs(d, text, forPdf, sel, onPick) {
+  const common = { maintainAspectRatio: false, ...(forPdf ? { responsive: false, animation: false, devicePixelRatio: 2 } : {}) };
+  const pie = rows => ({ type: 'pie',
+    data: { labels: rows.map(r => `${r.label} (${r.count})`), datasets: [{ data: rows.map(r => r.count), backgroundColor: rows.map((_, i) => TP_COLORS[i % TP_COLORS.length]) }] },
+    plugins: [pieLabels(rows.map(r => r.label), forPdf)],
+    options: { ...common, layout: { padding: { left: 130, right: 130, top: 30, bottom: 30 } },
+      plugins: { legend: { display: false }, pieLabels: { color: text } } } });
+  // batang yang tidak sesuai filter daftar tiket diredupkan (filter dua arah dengan Daftar tiket)
+  const on = (type, month) => !sel || ((sel.kind === 'all' || sel.kind === type) && (!sel.month || sel.month === month));
+  const shade = (type, color) => d.months.map(m => on(type, m.month) ? color : color + '4d');
+  const click = onPick ? {
+    onClick: (evt, els) => { if (els.length) onPick(els[0].datasetIndex === 0 ? 'batch' : 'non', d.months[els[0].index].month); },
+    onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+  } : {};
+  return {
+    bar: { type: 'bar', plugins: [valueLabels(text)],
+      data: { labels: d.months.map(m => monthLabel(m.month)), datasets: [
+        { label: 'BATCH', data: d.months.map(m => m.batch), backgroundColor: shade('batch', TP_BATCH) },
+        { label: 'NON BATCH', data: d.months.map(m => m.non_batch), backgroundColor: shade('non', TP_NON) }] },
+      options: { ...common, ...click, layout: { padding: { top: 18 } }, plugins: { legend: { position: 'bottom', labels: { color: text } } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0, color: text } }, x: { ticks: { color: text } } } } },
+    batch: pie(d.batch.pie),
+    non: pie(d.non_batch.by_team),
+  };
+}
+function sanitizeProblemDescription(value) {
+  const decode = document.createElement('textarea');
+  decode.innerHTML = String(value ?? '');
+  const parsed = new DOMParser().parseFromString(decode.value, 'text/html');
+  const allowed = new Set(['P', 'UL', 'OL', 'LI', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'DIV']);
+  const blocked = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'SVG', 'MATH']);
+  const safeDoc = document.implementation.createHTMLDocument('');
+  const copy = (source, target) => {
+    for (const node of source.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) { target.appendChild(safeDoc.createTextNode(node.nodeValue || '')); continue; }
+      if (node.nodeType !== Node.ELEMENT_NODE || blocked.has(node.tagName)) continue;
+      if (allowed.has(node.tagName)) {
+        const element = safeDoc.createElement(node.tagName.toLowerCase());
+        target.appendChild(element); copy(node, element);
+      } else copy(node, target);
+    }
+  };
+  copy(parsed.body, safeDoc.body);
+  return safeDoc.body.innerHTML;
+}
+
 function app() {
   return {
     crs: [], summary: null, loading: true, busy: false, toast: '',
-    q: '', onlyOverdue: false, phaseFilter: '',
-    detail: null, selPhase: null, drafts: {},
+    q: '', overdueFilter: '', phaseFilter: '',
+    detail: null, selPhase: null, drafts: {}, editing: null,
+    page: 'dashboard',
+    agentWorkloads: [], agentLoading: false, agentFilter: '', agentTeam: '', agentOnlyClashes: false,
+    auth: 'checking', user: '', loginForm: { username: '', password: '' }, loginError: '', loginBusy: false, started: false,
+    tp: { prev: '', cur: '', data: null, loading: false, error: '', q: '', kind: 'all', month: '', sup: '', page: 1, size: 25, saving: false, summary: '', summaryDirty: false, topDetail: '',
+      imp: { text: '', auto: '', saved: null, dirty: false, loading: false, error: '', count: 0, month: '' } },
+    irm: { data: null, loading: false, error: '', pages: { Incident: 1, Request: 1 }, selectedTeam: '', filterTeam: '', filterAgent: '', filterStatus: '' },
+    problemList: { data: null, loading: false, error: '' },
+    problemDetail: { open: false, data: null, loading: false, error: '' },
+    ticketDetail: { open: false, data: null, loading: false, error: '' },
+    ticketGroup: { open: false, agent: null, row: null },
+    get tpRows() {
+      if (!this.tp.data) return [];
+      const q = this.tp.q.trim().toLowerCase();
+      const rows = this.tp.data.tickets.filter(t =>
+        (this.tp.kind === 'all' || (this.tp.kind === 'batch') === t.batch) &&
+        (!this.tp.month || t.start_date.startsWith(this.tp.month)) &&
+        (!this.tp.sup || t.supervisor === this.tp.sup) &&
+        (!q || (t.ref + ' ' + t.title + ' ' + t.raw_title + ' ' + t.agent).toLowerCase().includes(q)));
+      return rows.sort((a, b) => (b.sla_ttr_passed - a.sla_ttr_passed) || b.start_date.localeCompare(a.start_date) || b.ref.localeCompare(a.ref));
+    },
+    get tpPages() { return Math.max(1, Math.ceil(this.tpRows.length / this.tp.size)); },
+    get tpPaged() { const p = Math.min(this.tp.page, this.tpPages); return this.tpRows.slice((p - 1) * this.tp.size, p * this.tp.size); },
+    get agentRows() {
+      const q = this.agentFilter.trim().toLowerCase();
+      return this.agentWorkloads.filter(a => (!this.agentOnlyClashes || a.clash_count > 0) && (!this.agentTeam || a.team === this.agentTeam) && (!q || (a.agent + ' ' + (a.team || '') + ' ' + a.crs.map(c => c.ticket + ' ' + (c.description || '') + ' ' + c.work_orders.map(w => w.name).join(' ')).join(' ') + ' ' + (a.tickets || []).map(t => t.ref + ' ' + (t.title || '') + ' ' + t.type).join(' ')).toLowerCase().includes(q)));
+    },
+    get agentTeams() { return [...new Set(this.agentWorkloads.map(a => a.team).filter(Boolean))].sort((a,b) => a.localeCompare(b)); },
+    get agentGroups() {
+      const teamOrder = ['BA', 'SA', 'RMS', 'RSIM', 'RDW', 'OBIEE - MFP', 'Surround Apps', 'OFA', 'SME', 'QA Engineer'];
+      const groups = new Map();
+      for (const agent of this.agentRows) {
+        const team = agent.team || 'Team tidak diketahui';
+        if (!groups.has(team)) groups.set(team, []);
+        groups.get(team).push(agent);
+      }
+      return [...groups].sort(([a],[b]) => {
+        const ai = teamOrder.indexOf(a), bi = teamOrder.indexOf(b);
+        return (ai < 0 ? teamOrder.length : ai) - (bi < 0 ? teamOrder.length : bi) || a.localeCompare(b);
+      }).map(([team, agents]) => ({ team, agents }));
+    },
+    get clashingAgents() { return this.agentWorkloads.filter(a => a.clash_count > 0); },
+    setPage() {
+      this.page = location.hash === '#/team-performance' ? 'team-performance' : location.hash === '#/agent-workloads' ? 'agent-workloads' : location.hash === '#/incident-request-monitoring' ? 'incident-request-monitoring' : 'dashboard';
+      if (this.page === 'dashboard') setTimeout(() => this.drawChart(), 50);
+      else if (this.page === 'agent-workloads') this.loadAgentWorkloads();
+      else if (this.page === 'incident-request-monitoring') { if (!this.irm.data && !this.irm.loading) this.loadIrm(); }
+      else if (!this.tp.data && !this.tp.loading) this.loadTp();
+      else setTimeout(() => this.drawTpCharts(), 50);
+    },
+    ym(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); },
+    monthName(m) { return monthLabel(m); },
+    // klik batang grafik -> filter Daftar tiket; klik batang yang sama lagi -> lepas filter
+    pickBar(kind, month) {
+      const same = this.tp.kind === kind && this.tp.month === month;
+      this.tp.kind = same ? 'all' : kind; this.tp.month = same ? '' : month; this.tp.page = 1;
+      if (!same) { const el = document.getElementById('tpList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    },
+    toggleTopDetail(kind, row) {
+      const key = kind + ':' + row.label;
+      this.tp.topDetail = this.tp.topDetail === key ? '' : key;
+    },
+    topIncidentDetails(kind, row) {
+      if (!this.tp.data || row.label === 'Lainnya') return [];
+      return this.tp.data.tickets
+        .filter(ticket => ticket.batch === (kind === 'batch') && ticket.title === row.label)
+        .sort((a, b) => b.start_date.localeCompare(a.start_date) || b.ref.localeCompare(a.ref))
+        .slice(0, 3)
+        .map(ticket => {
+          const decoder = document.createElement('textarea');
+          decoder.innerHTML = String(ticket.solution || '');
+          let text = decoder.value
+            .replace(/<br\s*\/?>|<\/p\s*>|<\/div\s*>|<\/li\s*>|<\/tr\s*>/gi, '\n')
+            .replace(/<[^>]*>/g, ' ');
+          const root = text.match(/\broot\s+c(?:ause|ouse)\s*:\s*([\s\S]*?)(?=\bsolution\s*:|$)/i);
+          const solution = text.match(/\bsolution\s*:\s*([\s\S]*)$/i);
+          return {
+            ref: ticket.ref,
+            date: ticket.start_date,
+            root_cause: root ? root[1].trim() : '',
+            solution: solution ? solution[1].trim() : '',
+          };
+        });
+    },
+    editLabel(t) {
+      const v = prompt('Label laporan untuk ' + t.ref + ' (kosongkan untuk kembali ke otomatis):', t.title);
+      if (v !== null) this.saveOverride(t, { title: v });
+    },
+    async loadTp(silent = false) {
+      if (!this.tp.prev || !this.tp.cur) return this.notify('Pilih periode sebelumnya dan periode saat ini');
+      if (!silent) { this.tp.loading = true; this.tp.error = ''; this.tp.kind = 'all'; this.tp.month = ''; this.tp.topDetail = ''; }
+      try {
+        const [p, c] = silent ? [this.tp.data.prev, this.tp.data.cur] : [this.tp.prev, this.tp.cur];
+        this.tp.data = await this.api('/api/team-performance?prev=' + p + '&cur=' + c);
+        // draft yang belum disimpan dipertahankan saat data disegarkan (mis. setelah ubah team/label)
+        if (!silent || !this.tp.summaryDirty) {
+          this.tp.summary = this.tp.data.summary_saved ?? this.tp.data.summary_auto.join('\n');
+          this.tp.summaryDirty = false;
+        }
+        setTimeout(() => this.drawTpCharts(), 50);
+        if (!silent || this.tp.imp.month !== this.tp.data.cur) this.loadImp();
+      } catch (err) { if (silent) this.notify(err.message); else { this.tp.error = err.message; this.tp.data = null; } }
+      this.tp.loading = false;
+    },
+    irmRows(kind) {
+      if (!this.irm.data) return [];
+      return this.irm.data.tickets.filter(t => t.type === kind
+        && (!this.irm.filterTeam || t.team === this.irm.filterTeam)
+        && (!this.irm.filterAgent || t.agent === this.irm.filterAgent)
+        && (!this.irm.filterStatus || t.status.toLowerCase() === this.irm.filterStatus))
+        .sort((a, b) => (b.delay_time ?? -1) - (a.delay_time ?? -1) || b.ref.localeCompare(a.ref));
+    },
+    irmPages(kind) { return Math.max(1, Math.ceil(this.irmRows(kind).length / 8)); },
+    irmPageRows(kind) {
+      const maxPage = this.irmPages(kind);
+      if (this.irm.pages[kind] > maxPage) this.irm.pages[kind] = maxPage;
+      return this.irmRows(kind).slice((this.irm.pages[kind] - 1) * 8, this.irm.pages[kind] * 8);
+    },
+    resetIrmPages() { this.irm.pages = { Incident: 1, Request: 1 }; },
+    selectIrmTeam(team) {
+      const clear = this.irm.filterTeam === team && !this.irm.filterAgent;
+      this.irm.selectedTeam = team;
+      this.irm.filterTeam = clear ? '' : team;
+      this.irm.filterAgent = ''; this.irm.filterStatus = '';
+      this.resetIrmPages();
+    },
+    selectIrmAgent(agent) {
+      const clear = this.irm.filterAgent === agent.agent && this.irm.filterStatus === 'assigned';
+      this.irm.selectedTeam = agent.team;
+      this.irm.filterTeam = clear ? '' : agent.team;
+      this.irm.filterAgent = clear ? '' : agent.agent;
+      this.irm.filterStatus = clear ? '' : 'assigned';
+      this.resetIrmPages();
+    },
+    togglePendingFilter() {
+      const clear = this.irm.filterStatus === 'pending' && !this.irm.filterTeam && !this.irm.filterAgent;
+      this.irm.filterStatus = clear ? '' : 'pending';
+      this.irm.filterTeam = ''; this.irm.filterAgent = ''; this.irm.selectedTeam = '';
+      this.resetIrmPages();
+    },
+    clearIrmFilters() {
+      this.irm.filterTeam = ''; this.irm.filterAgent = ''; this.irm.filterStatus = ''; this.irm.selectedTeam = '';
+      this.resetIrmPages();
+    },
+    irmFilterLabel() {
+      const parts = [];
+      if (this.irm.filterTeam) parts.push('Team: ' + this.irm.filterTeam);
+      if (this.irm.filterAgent) parts.push('Agent: ' + this.irm.filterAgent);
+      if (this.irm.filterStatus) parts.push('Status: ' + this.irm.filterStatus);
+      return 'Daftar tiket dibatasi — ' + parts.join(' · ');
+    },
+    async loadIrm() {
+      this.irm.loading = true; this.irm.error = '';
+      try {
+        this.irm.data = await this.api('/api/incident-request-monitoring');
+        this.resetIrmPages();
+        if (this.irm.selectedTeam && !this.irm.data.teams.some(t => t.team === this.irm.selectedTeam)) this.irm.selectedTeam = '';
+      } catch (e) { this.irm.data = null; this.irm.error = e.message; }
+      this.irm.loading = false;
+    },
+    drawTpCharts() {
+      if (!this.tp.data || !document.getElementById('tpBar')) return;
+      const text = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+      const cfg = tpConfigs(JSON.parse(JSON.stringify(this.tp.data)), text, false,
+        { kind: this.tp.kind, month: this.tp.month }, (k, m) => this.pickBar(k, m));
+      for (const [id, key] of [['tpBar', 'bar'], ['tpBatch', 'batch'], ['tpNon', 'non']]) {
+        if (tpCharts[id]) tpCharts[id].destroy();
+        tpCharts[id] = new Chart(document.getElementById(id), cfg[key]);
+      }
+    },
+    async loadImp(force = false) {
+      const m = this.tp.data.cur, imp = this.tp.imp;
+      if (force && imp.dirty && !confirm('Perubahan yang belum disimpan akan diganti dengan data terbaru. Lanjutkan?')) return;
+      imp.loading = true; imp.error = '';
+      try {
+        const r = await this.api('/api/improvements?month=' + m);
+        imp.month = m; imp.auto = r.auto; imp.saved = r.saved; imp.count = r.items.length;
+        imp.text = r.saved ?? r.auto; imp.dirty = false;
+      } catch (e) { imp.error = e.message; imp.text = ''; imp.count = 0; }
+      imp.loading = false;
+    },
+    async saveImp() {
+      this.tp.saving = true;
+      try {
+        await this.api('/api/improvements', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month: this.tp.data.cur, text: this.tp.imp.text }) });
+        this.tp.imp.saved = this.tp.imp.text.trim() || null; this.tp.imp.dirty = false; this.notify('Improvement Suggestion tersimpan');
+      } catch (e) { this.notify(e.message); }
+      this.tp.saving = false;
+    },
+    async resetImp() {
+      if (!confirm('Kembalikan ke draf otomatis? Hasil edit Anda akan dihapus.')) return;
+      this.tp.saving = true;
+      try {
+        await this.api('/api/improvements', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month: this.tp.data.cur, text: '' }) });
+        this.tp.imp.saved = null; this.tp.imp.text = this.tp.imp.auto; this.tp.imp.dirty = false;
+      } catch (e) { this.notify(e.message); }
+      this.tp.saving = false;
+    },
+    async saveSummary() {
+      this.tp.saving = true;
+      try {
+        await this.api('/api/team-performance/summary', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prev: this.tp.data.prev, cur: this.tp.data.cur, text: this.tp.summary }) });
+        this.tp.data.summary_saved = this.tp.summary.trim() || null; this.tp.summaryDirty = false; this.notify('Summary tersimpan');
+      } catch (e) { this.notify(e.message); }
+      this.tp.saving = false;
+    },
+    async resetSummary() {
+      if (!confirm('Kembalikan summary ke versi otomatis? Hasil edit Anda akan dihapus.')) return;
+      this.tp.saving = true;
+      try {
+        await this.api('/api/team-performance/summary', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prev: this.tp.data.prev, cur: this.tp.data.cur, text: '' }) });
+        this.tp.data.summary_saved = null; this.tp.summary = this.tp.data.summary_auto.join('\n'); this.tp.summaryDirty = false;
+      } catch (e) { this.notify(e.message); }
+      this.tp.saving = false;
+    },
+    async saveOverride(t, change) {
+      const body = { team: t.team_edited ? t.team : null, title: t.title_edited ? t.title : null };
+      if ('team' in change) {
+        if (change.team === t.team) return;
+        body.team = change.team === t.auto_team ? null : change.team;  // pilih team otomatis = reset
+      }
+      if ('title' in change) {
+        const v = change.title.trim();
+        if (v === t.title) return;
+        body.title = v || null;  // kosong = kembali ke judul otomatis
+      }
+      this.tp.saving = true;
+      try {
+        await this.api('/api/incident-overrides/' + encodeURIComponent(t.ref), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        await this.loadTp(true); this.notify('Tersimpan');
+      } catch (e) { this.notify(e.message); }
+      this.tp.saving = false;
+    },
+    downloadPdf() {
+      const jsPDF = window.jspdf && window.jspdf.jsPDF;
+      if (!jsPDF) return this.notify('Library PDF belum termuat (cek koneksi internet)');
+      const d = JSON.parse(JSON.stringify(this.tp.data));
+      const cfg = tpConfigs(d, '#333333', true);
+      const img = (c, w, h) => {
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const ch = new Chart(cv, { ...c, plugins: [...(c.plugins || []), whiteBg] });
+        const url = cv.toDataURL('image/jpeg', 0.92); ch.destroy(); return url;
+      };
+      const labels = d.months.map(m => monthLabel(m.month).toUpperCase());
+      const period = labels.length <= 2 ? labels.join(' and ') : labels[0] + ' – ' + labels[labels.length - 1];
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const L = 40, W = 515;
+      const heading = (txt, y, size = 13) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); doc.text(txt, L, y); };
+
+      const lines = this.tp.summary.split('\n').map(l => l.replace(/^\s*[•\-*]\s*/, '').trim()).filter(Boolean);
+      const colW = 245, gap = 25, X2 = L + colW + gap, TOP = 84, PIE_H = 320, MAXY = 800;
+      // ukuran font summary terbesar yang masih muat di sebelah chart; kalau tidak muat -> layout 2 halaman
+      const fit = (width, maxH) => {
+        for (let fs = 10; fs >= 7; fs -= 0.5) {
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(fs);
+          const wr = lines.map(l => doc.splitTextToSize('•  ' + l, width));
+          const h = wr.reduce((a, w) => a + w.length * fs * 1.25 + 4, 0);
+          if (h <= maxH) return { fs, wr, h };
+        }
+        return null;
+      };
+      const onePage = fit(colW, MAXY - PIE_H - TOP - 24);
+      const pies = (y0) => [['BATCH', cfg.batch, d.batch.top, 'Top 4 Incident – Batch', L], ['NON BATCH', cfg.non, d.non_batch.top, 'Top 4 Incident – Non Batch', X2]].forEach(([title, c, top, head, x]) => {
+        const imgH = colW * 400 / 520;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(0); doc.text(title, x + colW / 2, y0 + 14, { align: 'center' });
+        doc.addImage(img(c, 520, 400), 'JPEG', x, y0 + 20, colW, imgH);
+        doc.autoTable({ startY: y0 + 20 + imgH + 8, margin: { left: x }, tableWidth: colW, head: [[head, 'Total']],
+          body: top.filter(r => r.label !== 'Lainnya').map(r => [r.label, r.count]),
+          styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: [21, 96, 130] }, columnStyles: { 1: { halign: 'right', cellWidth: 36 } } });
+      });
+      heading('Incident Analysis ' + period, 50, 15);
+      if (onePage) {                                     // satu halaman: chart | summary, lalu Batch | Non Batch
+        heading('Trend Ticket Support Agent', 72, 11);
+        const barH = Math.min(300, MAXY - PIE_H - TOP - 24);
+        doc.addImage(img(cfg.bar, 510, Math.round(barH * 2)), 'JPEG', L, TOP, colW, barH);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Summary', X2, 72);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(onePage.fs); doc.setTextColor(0);
+        let y = TOP + onePage.fs;
+        for (const w of onePage.wr) { doc.text(w, X2, y); y += w.length * onePage.fs * 1.25 + 4; }
+        const rowEnd = Math.max(TOP + barH, TOP + onePage.h);
+        pies(Math.min(rowEnd + 20, MAXY - PIE_H));
+      } else {                                           // summary terlalu panjang: bagi dua halaman seperti semula
+        heading('Trend Ticket Support Agent', 76, 12);
+        doc.addImage(img(cfg.bar, 1000, 520), 'JPEG', L, 90, W, W * 520 / 1000);
+        let y = 90 + W * 520 / 1000 + 24;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+        for (const ln of lines) { const wrapped = doc.splitTextToSize('•  ' + ln, W); doc.text(wrapped, L, y); y += wrapped.length * 13 + 4; }
+        doc.addPage(); heading('Incident', 50, 15);
+        pies(60);
+      }
+      // font bawaan PDF tidak punya sebagian simbol: ganti dengan padanan ASCII
+      const safe = t => t.replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/…/g, '...').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/→/g, '->');
+      const imps = safe(this.tp.imp.text).split('\n').map(l => l.replace(/^\s*(?:\d+[.)]|[•\-*])\s*/, '').trim()).filter(Boolean);
+      if (imps.length) {                                 // halaman Improvement Suggestion (nomor otomatis, lanjut ke halaman berikut bila panjang)
+        doc.addPage(); heading('Improvement Suggestion — ' + monthLabel(d.cur).toUpperCase(), 50, 15);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(0);
+        let y = 80;
+        imps.forEach((t, i) => {
+          const wr = doc.splitTextToSize(`${i + 1}. ${t}`, W - 14), h = wr.length * 13;
+          if (y + h > MAXY) { doc.addPage(); y = 50; doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(0); }
+          doc.text(wr, L + 14, y); y += h + 9;
+        });
+      }
+      const pages = doc.getNumberOfPages();
+      for (let p = 1; p <= pages; p++) {
+        doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120);
+        doc.text('Performance Dashboard — Incident Analysis ' + period, L, 820);
+        doc.text('Page ' + p + ' of ' + pages, L + W, 820, { align: 'right' });
+      }
+      doc.save(`Incident_Analysis_${this.tp.data.prev}_${this.tp.data.cur}.pdf`);
+    },
 
     get filtered() {
       const q = this.q.trim().toLowerCase();
       return this.crs.filter(c =>
-        (!this.onlyOverdue || c.overdue) &&
+        (this.overdueFilter !== 'cr' || c.overdue) &&
+        (this.overdueFilter !== 'wo' || c.phases.some(p => p.overdue)) &&
         (!this.phaseFilter || c.current_phase === this.phaseFilter) &&
         (!q || (c.ticket + ' ' + (c.description || '') + ' ' + c.agents.join(' ')).toLowerCase().includes(q)));
+    },
+    setOverdueFilter(filter) {
+      this.overdueFilter = this.overdueFilter === filter ? '' : filter;
+      this.q = '';
+      this.phaseFilter = '';
     },
     get shownWos() {
       if (!this.detail) return [];
@@ -208,26 +1222,68 @@ function app() {
     async api(path, opts) {
       const res = await fetch(path, opts);
       const body = await res.json().catch(() => ({}));
+      if (res.status === 401 && !path.startsWith('/api/auth/')) { this.auth = 'out'; throw new Error('Sesi berakhir, silakan login kembali'); }
       if (!res.ok) throw new Error(body.detail || 'Permintaan gagal (' + res.status + ')');
       return body;
     },
+    async login() {
+      this.loginBusy = true; this.loginError = '';
+      try {
+        const r = await this.api('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.loginForm) });
+        this.user = r.user; this.loginForm.password = ''; this.auth = 'in'; await this.start();
+      } catch (e) { this.loginError = e.message; }
+      this.loginBusy = false;
+    },
+    async logout() {
+      await this.api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      this.auth = 'out'; this.user = ''; this.tp.data = null; this.irm.data = null; this.crs = []; this.detail = null;
+    },
     notify(msg) { this.toast = msg; setTimeout(() => this.toast = '', 3500); },
 
-    itop: false, lastSync: null,
+    itop: false, lastSync: null, syncWeek: null, syncYear: null,
+    get chartTitle() {
+      return 'Work Order Open' + (this.syncWeek ? ` W${this.syncWeek} ${this.syncYear}` : '');
+    },
     async loadStatus() {
       const s = await this.api('/api/sync/status');
       this.itop = s.itop_configured; this.lastSync = s.last_sync;
+      this.syncWeek = s.sync_week; this.syncYear = s.sync_year;
     },
     async init() {
+      try { this.user = (await this.api('/api/auth/me')).user; this.auth = 'in'; } catch { this.auth = 'out'; return; }
+      await this.start();
+    },
+    async start() {
+      const n = new Date();  // default: bulan lalu (saat ini) dibanding dua bulan lalu (sebelumnya)
+      this.tp.cur = this.ym(new Date(n.getFullYear(), n.getMonth() - 1, 1));
+      this.tp.prev = this.ym(new Date(n.getFullYear(), n.getMonth() - 2, 1));
+      if (!this.started) {
+        this.started = true;
+        this.$watch('tp.kind', () => this.drawTpCharts()); this.$watch('tp.month', () => this.drawTpCharts());
+        window.addEventListener('hashchange', () => this.setPage());
+      }
+      this.setPage();
       this.loadStatus().catch(() => {});
-      await this.reload(); this.loading = false;
+      this.loadProblemList();
+      await Promise.all([this.reload(), this.loadAgentWorkloads()]); this.loading = false;
+    },
+    async loadProblemList() {
+      this.problemList.loading = true; this.problemList.error = '';
+      try { this.problemList.data = await this.api('/api/problem-list-open'); }
+      catch (e) { this.problemList.data = null; this.problemList.error = e.message; }
+      this.problemList.loading = false;
+    },
+    async openProblem(problem) {
+      this.problemDetail = { open: true, data: null, loading: false, error: '' };
+      try { this.problemDetail.data = await this.api('/api/problem-list-open/' + encodeURIComponent(problem.ref)); }
+      catch (e) { this.problemDetail.error = e.message; }
     },
     async syncItop() {
       this.busy = true;
       try {
         const r = await this.api('/api/sync/itop', { method: 'POST' });
-        await Promise.all([this.reload(), this.loadStatus()]);
-        this.notify(`Sync iTop selesai: ${r.created} baru, ${r.updated} diperbarui, ${r.unchanged} tetap` + (r.removed ? `, ${r.removed} dihapus` : '') + (r.skipped ? `, ${r.skipped} dilewati` : ''));
+        await Promise.all([this.reload(), this.loadStatus(), this.loadAgentWorkloads(), this.loadIrm(), this.loadProblemList()]);
+        this.notify(`Sync iTop selesai: ${r.created} baru, ${r.updated} diperbarui, ${r.unchanged} tetap` + (r.removed ? `, ${r.removed} dihapus` : '') + (r.skipped ? `, ${r.skipped} dilewati` : '') + (r.warnings?.length ? ' · ' + r.warnings.join(' · ') : ''));
       } catch (e) { this.notify(e.message); }
       this.busy = false;
     },
@@ -237,6 +1293,32 @@ function app() {
         // tunggu panel benar-benar tampil (x-show), kalau tidak canvas berukuran 0
         setTimeout(() => this.drawChart(), 50);
       } catch (e) { this.notify(e.message); }
+    },
+    async loadAgentWorkloads() {
+      this.agentLoading = true;
+      try { this.agentWorkloads = await this.api('/api/agent-workloads'); }
+      catch (e) { this.notify(e.message); }
+      this.agentLoading = false;
+    },
+    showClashingAgents() {
+      this.agentOnlyClashes = true;
+      this.agentTeam = '';
+      this.agentFilter = '';
+      location.hash = '#/agent-workloads';
+    },
+    openTicketGroup(agent, row) {
+      Object.assign(this.ticketGroup, { open: true, agent, row });
+    },
+    async openTicket(ref) {
+      this.ticketGroup.open = false;
+      Object.assign(this.ticketDetail, { open: true, data: null, loading: true, error: '' });
+      try { this.ticketDetail.data = await this.api('/api/active-tickets/' + encodeURIComponent(ref)); }
+      catch (e) { this.ticketDetail.error = e.message; }
+      this.ticketDetail.loading = false;
+    },
+    todayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     },
     drawChart() {
       const el = document.getElementById('phaseChart');
@@ -248,11 +1330,33 @@ function app() {
       phaseChart = new Chart(el, {
         type: 'bar',
         data: { labels: data.map(p => p.label),
-          datasets: [{ data: data.map(p => p.count), backgroundColor: css.getPropertyValue('--primary').trim(), borderRadius: 4 }] },
-        options: { maintainAspectRatio: false, plugins: { legend: { display: false } },
-          scales: { y: { beginAtZero: true, ticks: { precision: 0, color: css.getPropertyValue('--muted') } },
-                    x: { ticks: { color: css.getPropertyValue('--muted') } } } },
+          datasets: [
+            { label: 'On schedule', data: data.map(p => p.count - (p.overdue || 0)), backgroundColor: css.getPropertyValue('--primary').trim(), stack: 's' },
+            { label: 'Missed deadline', data: data.map(p => p.overdue || 0), backgroundColor: css.getPropertyValue('--danger').trim(), stack: 's' },
+          ] },
+        options: { maintainAspectRatio: false,
+          plugins: { legend: { display: true, labels: { color: css.getPropertyValue('--muted') } } },
+          scales: { y: { stacked: true, beginAtZero: true, ticks: { precision: 0, color: css.getPropertyValue('--muted') } },
+                    x: { stacked: true, ticks: { color: css.getPropertyValue('--muted') } } } },
       });
+    },
+
+    // "Terlambat 2 hari kerja" (hari kerja = Senin-Jumat, tanpa libur nasional)
+    overdueText(n) { return n > 0 ? 'Terlambat ' + n + ' hari kerja' : 'Terlambat'; },
+    stepGroups(phases) {
+      const by = Object.fromEntries(phases.map(p => [p.phase, p]));
+      const dev = by.DEV;
+      const qap = by.QAP || (dev ? {
+        phase: 'QAP', label: 'QA Preparation', state: 'none', parallel: true,
+        overdue: false, wo_closed: 0, wo_total: 0, start_date: null, end_date: null,
+      } : null);
+      const combineDevelopmentPreparation = !!(dev && qap);
+      const out = [];
+      for (const p of phases) {
+        if (combineDevelopmentPreparation && p.phase === 'QAP') continue;
+        out.push({ key: p.phase, items: combineDevelopmentPreparation && p.phase === 'DEV' ? [p, qap] : [p] });
+      }
+      return out;
     },
 
     async open(ticket, phase = null) {
@@ -261,8 +1365,8 @@ function app() {
       } catch (e) { this.notify(e.message); }
     },
     setDetail(d, phase) {
-      this.detail = d; this.selPhase = phase;
-      this.drafts = Object.fromEntries(d.work_orders.map(w => [w.id, { notes: w.notes || '', progress: w.progress }]));
+      this.detail = d; this.selPhase = phase; this.editing = null;
+      this.drafts = Object.fromEntries(d.work_orders.map(w => [w.id, { notes: '', progress: (w.progress > 0 ? w.progress : '') }]));
     },
     async refreshDetail() {
       const t = this.detail.ticket, p = this.selPhase;
@@ -279,9 +1383,36 @@ function app() {
     },
     save(wo) {
       const d = this.drafts[wo.id];
-      const p = Number(d.progress);
-      if (!Number.isFinite(p) || p < 0 || p > 100) return this.notify('Progress harus 0–100');
-      return this.patch(wo, { notes: d.notes, progress: p }, 'Tersimpan');
+      const body = { notes: d.notes };
+      if (d.progress !== '' && d.progress !== null) {
+        const p = Number(d.progress);
+        if (!Number.isFinite(p) || p < 0 || p > 100) return this.notify('Progress harus 0–100');
+        body.progress = p;
+      }
+      if (!d.notes.trim() && body.progress === undefined) return this.notify('Isi catatan atau progress dulu');
+      return this.patch(wo, body, 'Tersimpan');
+    },
+    startEdit(g) { this.editing = { id: g.id, notes: g.notes || '', progress: g.progress ?? '' }; },
+    async saveEdit() {
+      const e = this.editing, body = { notes: e.notes };
+      if (e.progress !== '' && e.progress !== null) {
+        const p = Number(e.progress);
+        if (!Number.isFinite(p) || p < 0 || p > 100) return this.notify('Progress harus 0–100');
+        body.progress = p;
+      }
+      if (!e.notes.trim() && body.progress === undefined) return this.notify('Isi catatan atau progress (atau pakai Hapus)');
+      await this.logCall('PATCH', e.id, body, 'Catatan diperbarui');
+    },
+    async deleteLog(g) {
+      if (confirm('Hapus catatan ini?')) await this.logCall('DELETE', g.id, null, 'Catatan dihapus');
+    },
+    async logCall(method, id, body, okMsg) {
+      this.busy = true;
+      try {
+        await this.api('/api/work-order-logs/' + id, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+        await this.refreshDetail(); this.notify(okMsg);
+      } catch (err) { this.notify(err.message); }
+      this.busy = false;
     },
     closeWo(wo) {
       if (confirm('Tutup work order "' + wo.name + '"? Progress akan menjadi 100%.'))
@@ -302,7 +1433,40 @@ function app() {
     },
 
     fmtTime(t) { return new Date(t).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); },
+    fmtPeriod(cr) {
+      const f = d => new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' });
+      return cr.start_date && cr.end_date ? f(cr.start_date) + ' - ' + f(cr.end_date) : '';
+    },
     fmt(d) { return d ? new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'; },
+    phaseTodayStyle(group, groups) {
+      const today = +new Date(this.todayKey() + 'T00:00:00');
+      const periodsFor = candidate => (candidate.items || []).filter(p => p.start_date && p.end_date)
+        .map(p => ({ start: +new Date(p.start_date + 'T00:00:00'), end: +new Date(p.end_date + 'T00:00:00') }))
+        .filter(p => Number.isFinite(p.start) && Number.isFinite(p.end));
+      const datedGroups = groups.map(candidate => ({ group: candidate, periods: periodsFor(candidate) }))
+        .filter(candidate => candidate.periods.length);
+      if (!datedGroups.length) return 'display:none';
+      const current = datedGroups.find(candidate => candidate.periods.some(p => p.start <= today && today <= p.end));
+      const nearest = datedGroups.map(candidate => ({
+        ...candidate,
+        distance: Math.min(...candidate.periods.map(p => today < p.start ? p.start - today : today > p.end ? today - p.end : 0)),
+      })).sort((a, b) => a.distance - b.distance)[0];
+      const selected = current || nearest;
+      if (selected.group.key !== group.key) return 'display:none';
+      const periods = selected.periods;
+      const currentPeriods = periods.filter(p => p.start <= today && today <= p.end);
+      let left;
+      if (currentPeriods.length) {
+        const start = Math.min(...currentPeriods.map(p => p.start));
+        const end = Math.max(...currentPeriods.map(p => p.end));
+        left = end === start ? 50 : (today - start) / (end - start) * 100;
+      } else {
+        const nearestPeriod = periods.map(p => ({ ...p, distance: today < p.start ? p.start - today : today - p.end }))
+          .sort((a, b) => a.distance - b.distance)[0];
+        left = today < nearestPeriod.start ? 0 : 100;
+      }
+      return `left:${left}%`;
+    },
     ganttStyle(wo) {
       const ds = this.detail.work_orders.flatMap(w => [w.start_date, w.end_date]).filter(Boolean).map(d => +new Date(d));
       if (!wo.start_date || !wo.end_date || !ds.length) return 'display:none';
@@ -310,6 +1474,57 @@ function app() {
       const l = (+new Date(wo.start_date) - min) / span * 100;
       const w = Math.max((+new Date(wo.end_date) - +new Date(wo.start_date)) / span * 100, 2);
       return `left:${l}%;width:${Math.min(w, 100 - l)}%`;
+    },
+    agentDateBounds(agent) {
+      const dates = [
+        ...agent.crs.flatMap(cr => [cr.start_date, cr.end_date]),
+        ...(agent.tickets || []).flatMap(t => [t.gantt_start, t.gantt_end]),
+        this.todayKey(),
+      ].filter(Boolean).map(d => +new Date(d + 'T00:00:00'));
+      const min = Math.min(...dates), max = Math.max(...dates);
+      const dateKey = value => { const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+      return { min: dateKey(min), max: dateKey(max), mid: dateKey(min + (max-min)/2) };
+    },
+    agentTodayStyle(agent) {
+      const bounds = this.agentDateBounds(agent);
+      const min = +new Date(bounds.min + 'T00:00:00'), max = +new Date(bounds.max + 'T00:00:00');
+      const today = +new Date(this.todayKey() + 'T00:00:00');
+      const left = max === min ? 0 : (today - min) / (max - min) * 100;
+      return `left:${24 + left * 0.76}%`;
+    },
+    agentItemBarStyle(agent, startDate, endDate) {
+      const bounds = this.agentDateBounds(agent);
+      if (!startDate || !endDate || !bounds.min) return 'display:none';
+      const min = +new Date(bounds.min + 'T00:00:00'), span = (+new Date(bounds.max + 'T00:00:00') - min) || 86400000;
+      const start = +new Date(startDate + 'T00:00:00'), end = +new Date(endDate + 'T00:00:00');
+      const left = Math.max(0, (start - min) / span * 100);
+      const width = Math.max(1, Math.min(100-left, ((end-start) || 86400000) / span * 100));
+      return `margin-left:${left}%;width:${width}%`;
+    },
+    agentCrBarStyle(agent, cr) {
+      return this.agentItemBarStyle(agent, cr.start_date, cr.end_date);
+    },
+    agentTicketRows(agent) {
+      const tickets = agent.tickets || [];
+      const typeLabel = t => t.type === 'Incident' ? 'Incident' : 'Request';
+      if (tickets.length > 3) {
+        // Tiket banyak digabung satu bar; daftarnya dibuka lewat popup.
+        const start = tickets.map(t => t.gantt_start).sort()[0];
+        const overdue = tickets.filter(t => t.ttr_overdue).length;
+        const clash = tickets.filter(t => t.clash).length;
+        const tip = [`${tickets.length} tiket Incident/Request aktif`, clash ? `${clash} bentrok` : '', overdue ? `${overdue} lewat TTR` : ''].filter(Boolean).join(' · ');
+        return [{
+          key: 'aggregate', aggregate: true, tickets, label: `Tiket (${tickets.length})`,
+          sub: 'Incident/Request aktif — klik untuk daftar', start, end: this.todayKey(),
+          clash: clash > 0 || overdue > 0, ttr: overdue > 0, tip,
+        }];
+      }
+      return tickets.map(t => ({
+        key: t.ref, aggregate: false, tickets: [t], label: t.ref,
+        sub: `${typeLabel(t)} · ${t.title || ''}`,
+        start: t.gantt_start, end: t.gantt_end, clash: t.clash, ttr: t.ttr_overdue,
+        tip: `${t.ref} · ${typeLabel(t)} · ${t.status} · ${this.fmt(t.assignment_date)} → hari ini` + (t.clash ? ' · Bentrok' : '') + (t.ttr_overdue ? ' · Lewat TTR' : ''),
+      }));
     },
   };
 }

@@ -1,4 +1,4 @@
-# Change Request Management
+# Performance Dashboard
 
 Dashboard monitoring work order per CR (FSD → TSD → RDD → Development → SIT → UAT → Deployment; PIR = siap ditutup).
 
@@ -9,7 +9,7 @@ Dashboard monitoring work order per CR (FSD → TSD → RDD → Development → 
 Buka http://localhost:8000 (dari HP: http://<IP-laptop>:8000 di jaringan yang sama). Lalu klik **Upload Work Order** dan pilih file .xlsx.
 
 ## Aturan penting
-- Phase ditentukan dari nama WO (`app/services/phases.py`). QA berjalan paralel dengan Development (ditandai ∥); QC setelah Development sebelum SIT/UAT. User Guide dll masuk "Lainnya" dan tidak menentukan phase aktif.
+- Phase ditentukan dari nama WO (`app/services/phases.py`) dan ditampilkan dalam urutan FSD → TSD → RDD → Development/QA Preparation → QA Execution → QC → SIT → UAT → Deployment. Development dan QA Preparation ditampilkan dalam satu kolom; QA Preparation dapat berjalan bersama Development, sedangkan QA Execution dan QC mengikuti urutan fase. Variasi nama re-development, development ke-2, dan fixing dikelompokkan ke Development; User Guide dll masuk "Lainnya" dan tidak menentukan phase aktif.
 - Phase aktif = phase pertama di cycle yang masih punya WO open. Semua WO closed → PIR.
 - Merge saat upload ulang (kunci: ticket + nama WO): tanggal/agent/deskripsi ikut Excel; notes & % progress dari aplikasi tidak ditimpa; WO yang sudah closed di aplikasi tidak dibuka lagi.
 - Merah = WO open dengan End date lewat dari hari ini.
@@ -19,6 +19,8 @@ Buka http://localhost:8000 (dari HP: http://<IP-laptop>:8000 di jaringan yang sa
 2. Jalankan diagnosa: `.venv\Scripts\python.exe scripts\itop_check.py` — tes login dan cetak satu object contoh dengan semua field aslinya.
 3. Samakan `ITOP_CLASS` dan `ITOP_FIELD_MAP` dengan nama field yang tampil di langkah 2.
 4. Restart aplikasi; tombol **Sync dari iTop** muncul di header. Hasil sync memakai aturan merge yang sama dengan upload Excel.
+
+Problem Open/Resolved/Closed juga disimpan sebagai snapshot saat tombol sync dipakai. Detail Problem dibaca dari snapshot tersebut. Export Excel memakai template `data/templates/problem_list_template.xlsx`; kolom Product mengikuti mapping Team pada workbook subordinate.
 
 Auth aplikasi: pasang dependency di `include_router` pada `app/main.py`.
 

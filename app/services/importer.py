@@ -1,9 +1,9 @@
 from collections import Counter
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import WorkOrder
+from app.models import WoLog, WorkOrder
 from app.schemas import ImportResult
 from app.services.phases import classify_phase
 from app.services.sources import WorkOrderRecord, WorkOrderSource
@@ -53,6 +53,7 @@ def merge_records(db: Session, source: WorkOrderSource, prune: bool = False) -> 
                     start_date=rec.start_date,
                     end_date=rec.end_date,
                     notes=rec.notes,
+                    itop_log=rec.itop_log,
                     progress=100.0 if rec.status == "closed" else rec.progress,
                 )
             )
@@ -70,6 +71,8 @@ def merge_records(db: Session, source: WorkOrderSource, prune: bool = False) -> 
             "end_date": rec.end_date,
             "status": "closed" if wo.status == "closed" else rec.status,
         }
+        if rec.itop_log is not None:
+            incoming["itop_log"] = rec.itop_log
         if not wo.notes and rec.notes:
             incoming["notes"] = rec.notes
         if not wo.progress and rec.progress:
@@ -89,6 +92,7 @@ def merge_records(db: Session, source: WorkOrderSource, prune: bool = False) -> 
         seen = set(keys)
         for key, wo in existing.items():
             if key not in seen:
+                db.execute(delete(WoLog).where(WoLog.wo_id == wo.id))
                 db.delete(wo)
                 removed += 1
 

@@ -2,13 +2,14 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.config import load_env_file
 
 load_env_file()  # harus sebelum modul lain yang membaca env (mis. app.db)
 
+from app import auth  # noqa: E402
 from app.db import init_db  # noqa: E402
 from app.routers import api
 from app.schemas import ErrorResponse
@@ -22,9 +23,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-# Hook auth: saat butuh login, pasang dependency di include_router(..., dependencies=[...])
-app = FastAPI(title="Change Request Management", lifespan=lifespan)
-app.include_router(api.router)
+app = FastAPI(title="Performance Dashboard", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(api.router, dependencies=[Depends(auth.require_login)])
 
 
 @app.exception_handler(Exception)
@@ -37,4 +38,4 @@ async def unhandled(_: Request, exc: Exception) -> JSONResponse:
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})

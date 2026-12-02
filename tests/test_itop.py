@@ -59,10 +59,11 @@ def test_pagination_and_request_shape():
     assert form["auth_user"] == "u" and len(seen) == 3
 
 
-def test_error_from_itop_and_merge_into_db():
+def test_error_from_itop_and_merge_into_db(monkeypatch):
     with pytest.raises(SourceUnavailable, match="Invalid login"):
         ItopSource(ItopConfig(**CFG), make_client([], code=1)).fetch()
 
+    monkeypatch.setattr("app.services.exporter.load_staff_users", lambda: {"ext a": "EXT A"})
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine, expire_on_commit=False)()
@@ -120,3 +121,15 @@ def test_mirror_sync_prunes_and_uses_itop_id():
     assert (result.created, result.updated, result.removed) == (0, 1, 1)
     rows = db.query(models.WorkOrder).all()
     assert [r.name for r in rows] == ["Development RMS"]
+
+
+def test_fetch_includes_case_log_newest_first():
+    o = obj(1, "FSD")
+    o["fields"]["log"] = {"entries": [
+        {"date": "2026-10-05 09:35:02", "user_login": "EXT X", "message": "Extend 3 mandays"},
+        {"date": "2026-10-06 12:05:35", "user_login": "EXT X", "message": "done"}]}
+    seen = []
+    recs, _ = ItopSource(ItopConfig(**CFG), make_client([o], seen)).fetch()
+    assert "log" in seen[0][0]["output_fields"].split(",")
+    logs = json.loads(recs[0].itop_log)
+    assert [e["message"] for e in logs] == ["done", "Extend 3 mandays"]

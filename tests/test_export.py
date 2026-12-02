@@ -10,7 +10,9 @@ from app.db import Base
 from app.services.exporter import HEADERS, build_workbook
 
 
-def test_export_matches_listing_format():
+def test_export_matches_listing_format(monkeypatch):
+    monkeypatch.setattr("app.services.exporter.load_staff_users", lambda: {"ext a": "EXT A"})
+    monkeypatch.setattr("app.services.exporter.load_team_map", lambda: None)
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine)()

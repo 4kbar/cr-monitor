@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -12,12 +13,13 @@ from app.schemas import (
     ErrorResponse,
     ImportResult,
     SyncStatus,
+    WoLogUpdate,
     WorkOrderOut,
     WorkOrderUpdate,
 )
 from app.config import ItopConfig
-from app.services import cr_service
-from app.services.exporter import build_workbook
+from app.services import cr_service, improvements, incidents, incident_requests, problems, tickets
+from app.services.exporter import build_workbook, load_staff_map, load_staff_users
 from app.services.importer import merge_records
 from app.services.sources import ExcelSource, ItopSource, SourceError, SourceUnavailable
 
@@ -29,6 +31,17 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 @router.get("/summary", response_model=DashboardSummary)
 def get_summary(db: Session = Depends(get_db)) -> DashboardSummary:
     return cr_service.dashboard(db)
+
+
+@router.get("/agent-workloads")
+def get_agent_workloads(db: Session = Depends(get_db)) -> list[dict]:
+    allowed_agents = load_staff_users() or {}
+    staff_map = load_staff_map() or {}
+    return [
+        {**workload, "team": staff_map.get((workload.get("agent") or "").strip().lower(), (None, ""))[0]}
+        for workload in cr_service.agent_workloads(db)
+        if (workload.get("agent") or "").strip().lower() in allowed_agents
+    ]
 
 
 @router.get("/crs", response_model=list[CRSummary])
@@ -58,6 +71,127 @@ def update_work_order(
         raise HTTPException(404, str(exc)) from exc
 
 
+@router.patch(
+    "/work-order-logs/{log_id}",
+    response_model=WorkOrderOut,
+    responses={404: {"model": ErrorResponse}},
+)
+def update_log(log_id: int, change: WoLogUpdate, db: Session = Depends(get_db)) -> WorkOrderOut:
+    try:
+        return cr_service.update_log(db, log_id, change)
+    except cr_service.LogNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.delete(
+    "/work-order-logs/{log_id}",
+    response_model=WorkOrderOut,
+    responses={404: {"model": ErrorResponse}},
+)
+def delete_log(log_id: int, db: Session = Depends(get_db)) -> WorkOrderOut:
+    try:
+        return cr_service.delete_log(db, log_id)
+    except cr_service.LogNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class OverrideBody(BaseModel):
+    team: str | None = None
+    title: str | None = None
+
+
+@router.get("/team-performance", responses={400: {"model": ErrorResponse}})
+def team_performance(prev: str, cur: str, db: Session = Depends(get_db)) -> dict:
+    try:
+        return incidents.team_performance(db, prev, cur)
+    except incidents.IncidentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/incident-request-monitoring", responses={400: {"model": ErrorResponse}})
+def incident_request_monitoring(db: Session = Depends(get_db)) -> dict:
+    try:
+        return incident_requests.monitoring_data(db)
+    except incident_requests.MonitoringError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/problem-list-open", responses={400: {"model": ErrorResponse}})
+def get_problem_list_open(db: Session = Depends(get_db)) -> dict:
+    return problems.list_snapshot(db)
+
+
+@router.get("/problem-list-open/export.xlsx", responses={400: {"model": ErrorResponse}})
+def export_problem_list(db: Session = Depends(get_db)) -> Response:
+    try:
+        content = problems.export_snapshot(db)
+    except problems.ProblemSyncError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    filename = f"Listing_MDS_Problem_{date.today():%d%m%y}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/problem-list-open/{ref}", responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}})
+def get_problem_detail(ref: str, db: Session = Depends(get_db)) -> dict:
+    try:
+        return problems.detail_snapshot(db, ref)
+    except problems.ProblemSyncError as exc:
+        status = 404 if "tidak ditemukan" in str(exc) else 400
+        raise HTTPException(status, str(exc)) from exc
+
+
+@router.get("/active-tickets/{ref}", responses={404: {"model": ErrorResponse}})
+def get_active_ticket(ref: str, db: Session = Depends(get_db)) -> dict:
+    try:
+        return tickets.detail(db, ref)
+    except tickets.TicketSyncError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class SummaryBody(BaseModel):
+    prev: str
+    cur: str
+    text: str | None = None
+
+
+@router.put("/team-performance/summary")
+def put_summary(body: SummaryBody, db: Session = Depends(get_db)) -> dict:
+    incidents.save_summary(db, body.prev, body.cur, body.text)
+    return {"ok": True}
+
+
+class ImprovementBody(BaseModel):
+    month: str
+    text: str | None = None
+
+
+@router.get("/improvements")
+def get_improvements(month: str, db: Session = Depends(get_db)) -> dict:
+    try:
+        return improvements.get_improvements(db, month)
+    except incidents.IncidentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.put("/improvements")
+def put_improvements(body: ImprovementBody, db: Session = Depends(get_db)) -> dict:
+    try:
+        improvements.save_improvements(db, body.month, body.text)
+    except incidents.IncidentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+@router.put("/incident-overrides/{ref}")
+def put_override(ref: str, body: OverrideBody, db: Session = Depends(get_db)) -> dict:
+    incidents.set_override(db, ref, body.team, body.title)
+    return {"ref": ref}
+
+
 @router.get("/export.xlsx")
 def export_excel(db: Session = Depends(get_db)) -> Response:
     name = f"Listing_Pekerjaan_CR_{date.today():%d%b%y}.xlsx"
@@ -71,9 +205,12 @@ def export_excel(db: Session = Depends(get_db)) -> Response:
 @router.get("/sync/status", response_model=SyncStatus)
 def sync_status(db: Session = Depends(get_db)) -> SyncStatus:
     meta = db.get(SyncMeta, "itop")
+    iso = meta.synced_at.isocalendar() if meta else None
     return SyncStatus(
         itop_configured=ItopConfig.from_env() is not None,
         last_sync=meta.synced_at if meta else None,
+        sync_week=iso.week if iso else None,
+        sync_year=iso.year if iso else None,
     )
 
 
@@ -92,6 +229,16 @@ def sync_itop(db: Session = Depends(get_db)) -> ImportResult:
     try:
         # prune: database mencerminkan iTop (WO/tiket yang sudah tidak ada ikut dihapus)
         result = merge_records(db, ItopSource(config), prune=True)
+        try:
+            problems.sync_snapshot(db)
+        except problems.ProblemSyncError as exc:
+            # Keep the previous problem snapshot and report a partial sync to the UI.
+            result.warnings.append(f"Snapshot Problem tidak diperbarui: {exc}")
+        try:
+            tickets.sync_snapshot(db)
+        except tickets.TicketSyncError as exc:
+            # Keep the previous ticket snapshot and report a partial sync to the UI.
+            result.warnings.append(f"Snapshot tiket tidak diperbarui: {exc}")
         db.merge(SyncMeta(source="itop", synced_at=datetime.now()))
         db.commit()
         return result

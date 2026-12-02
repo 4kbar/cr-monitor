@@ -32,6 +32,7 @@ class WorkOrderRecord:
     notes: str | None
     progress: float  # 0-100
     external_id: str | None = None  # id di sistem asal (iTop), kunci merge yang stabil
+    itop_log: str | None = None  # JSON [{date, user, message}] dari case log iTop (None = sumber tanpa log)
 
 
 class WorkOrderSource(Protocol):
@@ -148,6 +149,18 @@ class SourceUnavailable(SourceError):
     """Server sumber (iTop) tidak bisa dihubungi atau menolak request."""
 
 
+def _log_json(log: object) -> str:
+    """Case log iTop ({"entries": [...]}) -> JSON ringkas, entri terbaru dulu."""
+    entries = log.get("entries") if isinstance(log, dict) else None
+    items = [
+        {"date": e.get("date"), "user": e.get("user_login"), "message": (e.get("message") or "").strip()}
+        for e in entries or []
+        if isinstance(e, dict)
+    ]
+    items.sort(key=lambda i: i["date"] or "", reverse=True)
+    return json.dumps(items, ensure_ascii=False)
+
+
 class ItopSource:
     """iTop 3.2.x lewat REST: POST {url}/webservices/rest.php, operation core/get."""
 
@@ -182,14 +195,16 @@ class ItopSource:
             raise SourceUnavailable(f"iTop menolak request: {body.get('message', 'tanpa pesan')}")
         return body
 
-    def _query(self, client: httpx.Client, oql: str, fields: list[str], limit: int | None = None) -> list[dict]:
+    def _query(
+        self, client: httpx.Client, oql: str, fields: list[str], limit: int | None = None, cls: str | None = None
+    ) -> list[dict]:
         """Jalankan satu OQL dengan paging; return fields tiap object (+ _key)."""
         objects: list[dict] = []
         page = 1
         while True:
             body = self._call(client, {
                 "operation": "core/get",
-                "class": self._cfg.itop_class,
+                "class": cls or self._cfg.itop_class,
                 "key": oql,
                 "output_fields": ",".join(fields),
                 "limit": self._cfg.page_size,
@@ -212,7 +227,7 @@ class ItopSource:
         cfg = self._cfg
         client = self._client or httpx.Client(verify=cfg.verify_ssl, timeout=30)
         try:
-            fields = sorted({f for f in cfg.field_map.values() if f})
+            fields = sorted({f for f in cfg.field_map.values() if f} | {"log"})
             if cfg.oql or limit:
                 return self._query(client, cfg.query, fields, limit)
 
@@ -265,6 +280,7 @@ class ItopSource:
                     notes=_text(obj.get(fm["notes"])),
                     progress=_to_progress(obj.get(fm["progress"])),
                     external_id=str(obj["_key"]) if obj.get("_key") else None,
+                    itop_log=_log_json(obj.get("log")),
                 )
             )
         return records, warnings

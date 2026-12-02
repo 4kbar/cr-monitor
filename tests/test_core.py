@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 from openpyxl import Workbook
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from app import models  # noqa: F401
@@ -35,7 +35,9 @@ def row(ticket, name, status="open", start=date(2026, 11, 1), end=date(2026, 11,
 
 
 @pytest.fixture()
-def db():
+def db(monkeypatch):
+    # Test harus lepas dari isi workbook subordinate di data/.
+    monkeypatch.setattr("app.services.exporter.load_staff_users", lambda: {"ext a": "EXT A", "ext b": "EXT B"})
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
@@ -46,7 +48,8 @@ def db():
 @pytest.mark.parametrize("name,expected", [
     ("FSD Rev.1", "FSD"), ("TSD", "TSD"), ("RDD", "RDD"), ("Development RMS", "DEV"),
     ("3rd Development eSpace", "DEV"), ("SIT rms - Espace", "SIT"), ("UAT v.1", "UAT"),
-    ("Deployment BIP", "DEPLOY"), ("QA Preparation", "QA"), ("QC Execution", "QC"), ("QC SP", "QC"), ("User Guide", "OTHER"),
+    ("Deployment BIP", "DEPLOY"), ("QA Preparation", "QAP"), ("QA Execute", "QAE"), ("QA RMS", "QAE"), ("QA", "QAE"), ("2nd QA Preparation eSpace", "QAP"), ("QC Execution", "QC"), ("QC SP", "QC"), ("User Guide", "OTHER"),
+    ("Re-development RMS", "DEV"), ("Development ke 2", "DEV"), ("Fixing CR", "DEV"), ("Bug fixing", "DEV"),
     ("Position", "OTHER"),  # "sit" di dalam kata tidak boleh dianggap SIT
 ])
 def test_classify_phase(name, expected):
@@ -103,7 +106,7 @@ def test_current_phase_overdue_and_close(db):
     assert cr.overdue is True
     states = {p.phase: p.state for p in cr.phases}
     assert states == {"FSD": "done", "TSD": "none", "RDD": "none", "DEV": "current",
-                      "QA": "none", "QC": "none", "SIT": "none", "UAT": "pending", "DEPLOY": "pending"}
+                      "QAP": "none", "QAE": "none", "QC": "none", "SIT": "none", "UAT": "pending", "DEPLOY": "pending"}
 
     for w in cr.work_orders:
         cr_service.update_work_order(db, w.id, WorkOrderUpdate(status="closed"))
@@ -117,7 +120,7 @@ def test_update_missing_wo(db):
         cr_service.update_work_order(db, 999, WorkOrderUpdate(progress=10))
 
 
-def test_qa_parallel_and_qc_after_dev(db):
+def test_qa_parallel_dan_qc_setelah_development(db):
     merge_records(db, ExcelSource(make_xlsx([
         row("C-2", "Development"), row("C-2", "QA Preparation"),
         row("C-2", "QC Execution"), row("C-2", "UAT"),
@@ -126,10 +129,91 @@ def test_qa_parallel_and_qc_after_dev(db):
     cr = cr_service.get_cr(db, "C-2", today)
     states = {p.phase: p.state for p in cr.phases}
     assert cr.current_phase == "DEV"
-    assert states["QA"] == "current" and states["QC"] == "pending"   # QA paralel dengan DEV
+    assert states["QAP"] == "current" and states["QC"] == "pending"
     ids = {w.name: w.id for w in cr.work_orders}
+    assert {w.phase for w in cr.work_orders if w.name != "UAT"} == {"DEV", "QAP", "QC"}
     cr_service.update_work_order(db, ids["Development"], WorkOrderUpdate(status="closed"))
-    assert cr_service.get_cr(db, "C-2", today).current_phase == "QC"  # QC setelah DEV
+    assert cr_service.get_cr(db, "C-2", today).current_phase == "QAP"
     for n in ("QC Execution", "UAT"):
         cr_service.update_work_order(db, ids[n], WorkOrderUpdate(status="closed"))
-    assert cr_service.get_cr(db, "C-2", today).current_phase == "QA"  # tinggal QA
+    assert cr_service.get_cr(db, "C-2", today).current_phase == "QAP"
+
+
+def test_update_menyimpan_riwayat(db):
+    merge_records(db, ExcelSource(make_xlsx([row("C-1", "Development")])))
+    wo = db.query(models.WorkOrder).one()
+    cr_service.update_work_order(db, wo.id, WorkOrderUpdate(notes="mulai", progress=20))
+    cr_service.update_work_order(db, wo.id, WorkOrderUpdate(progress=20))  # tidak berubah -> tanpa log
+    cr_service.update_work_order(db, wo.id, WorkOrderUpdate(progress=50))
+    logs = cr_service.get_cr(db, "C-1").work_orders[0].logs
+    assert [(g.progress, g.notes) for g in logs] == [(50, None), (20, "mulai")]  # terbaru dulu
+
+
+def test_cr_tanpa_agent_ext_tidak_ditampilkan(db):
+    merge_records(db, ExcelSource(make_xlsx([
+        row("C-1", "Development", agent="EXT A"),
+        row("C-2", "Development", agent="BUDI"),
+        row("C-3", "FSD", agent="BUDI"), row("C-3", "TSD", agent="EXT B"),
+    ])))
+    assert [c.ticket for c in cr_service.list_crs(db)] == ["C-1", "C-3"]
+
+
+def test_edit_dan_hapus_riwayat_menyinkronkan_wo(db):
+    from app.schemas import WoLogUpdate
+
+    merge_records(db, ExcelSource(make_xlsx([row("C-1", "Development")])))
+    wo = db.query(models.WorkOrder).one()
+    cr_service.update_work_order(db, wo.id, WorkOrderUpdate(notes="a", progress=20))
+    cr_service.update_work_order(db, wo.id, WorkOrderUpdate(notes="b", progress=50))
+    first, last = sorted(db.query(models.WoLog).all(), key=lambda g: g.id)
+
+    out = cr_service.update_log(db, last.id, WoLogUpdate(notes="b2", progress=60))
+    assert (out.notes, out.progress) == ("b2", 60)
+    out = cr_service.delete_log(db, last.id)
+    assert (out.notes, out.progress, len(out.logs)) == ("a", 20, 1)
+    out = cr_service.delete_log(db, first.id)
+    assert (out.notes, out.progress, out.logs) == (None, 0.0, [])
+    with pytest.raises(cr_service.LogNotFound):
+        cr_service.delete_log(db, first.id)
+
+
+def test_working_days_overdue():
+    from datetime import date
+
+    wd = cr_service.working_days_overdue
+    assert wd(date(2026, 11, 6), date(2026, 11, 10)) == 2     # Jum -> Sel: Sen, Sel
+    assert wd(date(2026, 11, 6), date(2026, 11, 8)) == 0      # Jum -> Min: hanya akhir pekan
+    assert wd(date(2026, 11, 2), date(2026, 11, 3)) == 1
+    assert wd(date(2026, 11, 2), date(2026, 11, 16)) == 10    # dua minggu penuh
+    assert wd(date(2026, 11, 3), date(2026, 11, 3)) == 0 and wd(None, date(2026, 11, 3)) == 0
+
+
+def test_overdue_days_di_wo_phase_dan_cr(db):
+    merge_records(db, ExcelSource(make_xlsx([
+        row("C-9", "FSD", end=date(2026, 11, 2)), row("C-9", "TSD", end=date(2026, 11, 20)),
+    ])))
+    cr = cr_service.get_cr(db, "C-9", date(2026, 11, 4))   # Rabu; deadline FSD Senin 2 Nov
+    phases = {p.phase: p for p in cr.phases}
+    assert phases["FSD"].overdue_days == 2 and phases["TSD"].overdue_days == 0
+    assert cr.overdue_days == 2
+    assert {w.name: w.overdue_days for w in cr.work_orders} == {"FSD": 2, "TSD": 0}
+
+
+def test_migrasi_fase_qa_lama(db):
+    from sqlalchemy import text
+
+    merge_records(db, ExcelSource(make_xlsx([row("C-8", "QA Preparation"), row("C-8", "QA RMS")])))
+    db.execute(text("UPDATE work_orders SET phase = 'QA'"))  # kondisi database lama
+    db.commit()
+    from app import db as dbmod
+
+    class _E:  # engine uji: pakai koneksi sesi yang sama
+        pass
+
+    dbmod.engine, orig = db.get_bind(), dbmod.engine
+    try:
+        dbmod._migrate_qa_phase()
+    finally:
+        dbmod.engine = orig
+    db.expire_all()
+    assert {w.name: w.phase for w in db.query(models.WorkOrder)} == {"QA Preparation": "QAP", "QA RMS": "QAE"}

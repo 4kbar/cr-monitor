@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+  <title>OpsDesk - Mission-Critical Operations Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            surface: "#0b1326",
+            "surface-dim": "#060e20",
+            "surface-low": "#131b2e",
+            "surface-card": "#171f33",
+            "surface-high": "#222a3d",
+            "surface-highest": "#2d3449",
+            outline: "#444653",
+            "outline-light": "#8e909f",
+            primary: "#38bdf8",
+            "primary-dark": "#1e40af",
+            "primary-soft": "#3b82f6",
+            critical: "#f43f5e",
+            "critical-bg": "#881337",
+            warning: "#fbbf24",
+            "warning-bg": "#78350f",
+            success: "#34d399",
+            text: "#dae2fd",
+            "text-muted": "#94a3b8"
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #0b1326; color: #dae2fd; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #060e20; }
+    ::-webkit-scrollbar-thumb { background: #222a3d; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #444653; }
+    .pulse-glow-red { box-shadow: 0 0 14px rgba(244, 63, 94, 0.35); }
+    .pulse-glow-blue { box-shadow: 0 0 14px rgba(56, 189, 248, 0.3); }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col bg-surface selection:bg-primary selection:text-black">
+
+  <!-- TOP APP HEADER -->
+  <header class="h-14 border-b border-outline/50 bg-surface-low/90 backdrop-blur sticky top-0 z-40 px-6 flex items-center justify-between">
+    <div class="flex items-center gap-6">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-primary-dark/80 border border-primary/40 flex items-center justify-center text-primary shadow-sm">
+          <span class="material-symbols-outlined text-[20px]">terminal</span>
+        </div>
+        <div class="flex flex-col">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-[14px] tracking-wider uppercase text-text font-mono">OpsDesk</span>
+            <span class="px-1.5 py-0.2 bg-primary-dark text-primary text-[10px] font-mono rounded border border-primary/30">PROD-CONSOLE</span>
+          </div>
+          <span class="text-[11px] text-text-muted">Retail Core Command Center</span>
+        </div>
+      </div>
+
+      <div class="hidden md:flex items-center gap-2 text-xs font-mono text-text-muted bg-surface-dim px-3 py-1.5 rounded-lg border border-outline/40">
+        <span class="w-2 h-2 rounded-full bg-success animate-ping"></span>
+        <span>ALL SYSTEMS SYNCD</span>
+        <span class="text-outline">|</span>
+        <span class="text-primary">NODE: AP-JKT-01</span>
+      </div>
+    </div>
+
+    <!-- Quick Search & Actions -->
+    <div class="flex items-center gap-4">
+      <div class="relative hidden lg:block w-72">
+        <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-text-muted">search</span>
+        <input type="text" id="quick-search" placeholder="Search Ticket ID or Host..." class="w-full bg-surface-dim border border-outline/50 rounded-lg pl-8 pr-3 py-1.5 text-xs text-text placeholder:text-text-muted focus:outline-none focus:border-primary font-mono transition-all"/>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="toggleQuickFilter('p1')" id="btn-filter-p1" class="px-2.5 py-1 text-xs rounded bg-surface-high border border-outline/40 hover:border-critical text-text font-mono transition-all flex items-center gap-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-critical"></span> P1 Critical
+        </button>
+        <button onclick="showToast('SLA Alert refreshed!')" class="p-1.5 rounded bg-surface-high hover:bg-surface-highest text-text-muted hover:text-text border border-outline/40 transition-colors" title="Sync">
+          <span class="material-symbols-outlined text-[18px]">sync</span>
+        </button>
+        <div class="flex items-center gap-2 pl-3 border-l border-outline/50">
+          <img src="https://lh3.googleusercontent.com/aida-public/AB6AXuA7xwKguk3DmZBmnpL4__eDR5DuIKOiZdJNe8_8xl-Arz44PBgiQxQxdY5j_nPf4ppqNHUKl0xFTGC4C3GEA6W3BlHU5HAJH-PkC9ZYC0aeCoCVcbxxYSvZ1A4RTvXmUUW8dbxtxYQjUvo-CI1ODNGVOKIuDCGMv8IJduNd8gupeht5T5-YssGTS_iphtgr4Yw8JQSCQgxc5Dgp9B-hNF8GMcWrUw3nGYd3jSZ6F18" class="w-7 h-7 rounded-full ring-1 ring-primary/40 object-cover" alt="Profile"/>
+          <div class="hidden sm:flex flex-col text-right">
+            <span class="text-xs font-semibold leading-tight text-text">Reza Pratama</span>
+            <span class="text-[10px] text-primary font-mono leading-tight">Lead Incident Mgr</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WRAPPER -->
+  <main class="flex-1 p-5 lg:p-7 max-w-[1720px] mx-auto w-full space-y-6">
+
+    <!-- KPI STRIP -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+      <!-- 1 -->
+      <div class="bg-surface-card p-3.5 rounded-xl border border-outline/40 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-text-muted text-xs font-mono">
+          <span>TOTAL ACTIVE</span>
+          <span class="material-symbols-outlined text-[16px] text-primary">inbox</span>
+        </div>
+        <div class="my-1.5 flex items-baseline gap-2">
+          <span class="text-2xl font-bold font-mono text-text">128</span>
+          <span class="text-[11px] text-text-muted font-mono">/ 140 max</span>
+        </div>
+        <div class="text-[11px] text-primary flex items-center gap-1 font-mono">
+          <span class="material-symbols-outlined text-[14px]">trending_up</span> +9% vs shift lalu
+        </div>
+      </div>
+
+      <!-- 2 -->
+      <div class="bg-surface-card p-3.5 rounded-xl border border-critical/40 bg-gradient-to-br from-critical-bg/20 to-surface-card pulse-glow-red flex flex-col justify-between">
+        <div class="flex items-center justify-between text-critical text-xs font-mono font-semibold">
+          <span>CRITICAL BREACH RISK</span>
+          <span class="material-symbols-outlined text-[16px] animate-pulse">timer_off</span>
+        </div>
+        <div class="my-1.5 flex items-baseline gap-2">
+          <span class="text-2xl font-bold font-mono text-critical">5</span>
+          <span class="text-[11px] text-red-200 font-mono font-semibold">&lt; 30m tersisa</span>
+        </div>
+        <div class="text-[11px] text-critical flex items-center gap-1 font-semibold">
+          <span class="w-1.5 h-1.5 rounded-full bg-critical animate-ping"></span> Segera triage prioritas
+        </div>
+      </div>
+
+      <!-- 3 -->
+      <div class="bg-surface-card p-3.5 rounded-xl border border-outline/40 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-text-muted text-xs font-mono">
+          <span>QUEUE ALLOCATION</span>
+          <span class="material-symbols-outlined text-[16px]">balance</span>
+        </div>
+        <div class="my-1.5 flex items-center justify-between font-mono">
+          <div><span class="text-xs text-critical block font-semibold">Incident</span><span class="text-xl font-bold text-text">34</span></div>
+          <span class="text-xs text-text-muted">vs</span>
+          <div class="text-right"><span class="text-xs text-primary block font-semibold">Request</span><span class="text-xl font-bold text-text">62</span></div>
+        </div>
+        <div class="w-full h-1.5 bg-surface-dim rounded-full overflow-hidden flex">
+          <div class="bg-critical h-full" style="width: 35.4%"></div>
+          <div class="bg-primary h-full" style="width: 64.6%"></div>
+        </div>
+      </div>
+
+      <!-- 4 -->
+      <div class="bg-surface-card p-3.5 rounded-xl border border-outline/40 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-text-muted text-xs font-mono">
+          <span>PENDING STATE</span>
+          <span class="material-symbols-outlined text-[16px]">hourglass_top</span>
+        </div>
+        <div class="my-1.5 flex items-baseline gap-2 font-mono">
+          <span class="text-2xl font-bold text-text">32</span>
+          <span class="text-[11px] text-text-muted">paused SLA</span>
+        </div>
+        <div class="text-[10px] text-text-muted font-mono flex justify-between">
+          <span>14 Vendor</span><span>·</span><span>12 User</span><span>·</span><span>6 Deploy</span>
+        </div>
+      </div>
+
+      <!-- 5 -->
+      <div class="bg-surface-card p-3.5 rounded-xl border border-outline/40 flex flex-col justify-between col-span-2 md:col-span-1">
+        <div class="flex items-center justify-between text-text-muted text-xs font-mono">
+          <span>MTTA (ACKNOWLEDGE)</span>
+          <span class="material-symbols-outlined text-[16px] text-primary">speed</span>
+        </div>
+        <div class="my-1.5 flex items-baseline gap-1.5 font-mono">
+          <span class="text-2xl font-bold text-primary">4.2</span>
+          <span class="text-xs text-text-muted">menit</span>
+        </div>
+        <div class="text-[11px] text-success flex items-center gap-1 font-mono">
+          <span class="material-symbols-outlined text-[14px]">check_circle</span> Target &lt; 5m tercapai
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- TOP SECTION: TIKET AKTIF DENGAN DEADLINE TERDEKAT (INCIDENT VS REQUEST) -->
+    <!-- ========================================================================= -->
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-1.5 h-5 bg-primary rounded-full"></div>
+          <h2 class="text-base font-bold tracking-tight text-text">Tiket Aktif &amp; Urgensi SLA Terdekat</h2>
+          <span class="text-[11px] px-2 py-0.5 rounded bg-surface-high border border-outline/40 font-mono text-text-muted">Ascending SLA Order</span>
+        </div>
+        <div class="flex items-center gap-3 text-xs font-mono text-text-muted">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-critical"></span> Critical (&lt;30m)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-warning"></span> Warning (&lt;2h)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-primary"></span> Nominal (&gt;2h)</span>
+        </div>
+      </div>
+
+      <!-- 2 Parallel Columns (Open Incidents vs Open Requests) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        
+        <!-- COLUMN A: OPEN INCIDENTS -->
+        <div class="bg-surface-low rounded-xl border border-outline/40 p-4 space-y-3 shadow-md">
+          <div class="flex items-center justify-between border-b border-outline/30 pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-critical text-[20px]">crisis_alert</span>
+              <span class="font-bold text-sm text-text">OPEN INCIDENTS</span>
+              <span class="px-2 py-0.5 rounded bg-critical-bg text-red-200 text-xs font-mono font-bold">34 ACTIVE</span>
+            </div>
+            <span class="text-[10px] font-mono text-critical font-bold bg-surface-high px-2 py-0.5 rounded border border-critical/30">TOP URGENCY QUEUE</span>
+          </div>
+
+          <!-- Incidents List -->
+          <div class="space-y-2.5">
+            <!-- Inc 1: Critical -->
+            <div onclick="openTicketModal('INC-8921')" class="group p-3 rounded-lg bg-surface-card border border-critical/50 hover:border-critical cursor-pointer transition-all bg-gradient-to-r from-critical-bg/25 via-surface-card to-surface-card">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="px-1.5 py-0.5 bg-surface-dim rounded text-red-300 font-bold">INC-8921</span>
+                    <span class="px-1.5 py-0.5 bg-critical text-white rounded font-bold flex items-center gap-1 animate-pulse">
+                      <span class="material-symbols-outlined text-[12px]">emergency</span> P1 - CRITICAL
+                    </span>
+                    <span class="px-1.5 py-0.5 bg-surface-dim text-primary rounded">Surround Apps (POS/GW)</span>
+                  </div>
+                  <h4 class="text-sm font-semibold text-text group-hover:text-primary transition-colors">Payment Gateway Core API 500 Outage</h4>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-critical text-white text-[11px] font-mono font-bold flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[13px] animate-spin">alarm</span> 14m 20s
+                  </span>
+                  <span class="text-[10px] text-critical block font-mono mt-0.5">SLA: 92% Elapsed</span>
+                </div>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden mt-2">
+                <div class="bg-critical h-full animate-pulse" style="width: 88%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-text-muted mt-2 pt-1.5 border-t border-outline/20">
+                <span class="font-mono text-[11px]">Assignee: <strong>Reza Pratama</strong> (Surround Apps)</span>
+                <span class="text-primary font-mono text-[11px] group-hover:underline">Buka Detail &rarr;</span>
+              </div>
+            </div>
+
+            <!-- Inc 2: P2 -->
+            <div onclick="openTicketModal('INC-8924')" class="group p-3 rounded-lg bg-surface-card border border-outline/40 hover:border-warning/70 cursor-pointer transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="px-1.5 py-0.5 bg-surface-dim rounded text-text font-bold">INC-8924</span>
+                    <span class="px-1.5 py-0.5 bg-warning-bg text-amber-300 rounded font-bold">P2 - HIGH</span>
+                    <span class="px-1.5 py-0.5 bg-surface-dim text-text-muted rounded">RMS (Oracle Retail)</span>
+                  </div>
+                  <h4 class="text-sm font-semibold text-text group-hover:text-warning transition-colors">RMS Batch Stock Reconciliation Stalled at Phase 3</h4>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-surface-high text-amber-300 text-[11px] font-mono font-bold border border-warning/30">
+                    42m tersisa
+                  </span>
+                  <span class="text-[10px] text-text-muted block font-mono mt-0.5">SLA: 65%</span>
+                </div>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden mt-2">
+                <div class="bg-amber-400 h-full" style="width: 65%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-text-muted mt-2 pt-1.5 border-t border-outline/20">
+                <span class="font-mono text-[11px]">Assignee: <strong>Maya Lin</strong> (RMS)</span>
+                <span class="text-primary font-mono text-[11px] group-hover:underline">Buka Detail &rarr;</span>
+              </div>
+            </div>
+
+            <!-- Inc 3: P2 -->
+            <div onclick="openTicketModal('INC-8930')" class="group p-3 rounded-lg bg-surface-card border border-outline/40 hover:border-primary/70 cursor-pointer transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="px-1.5 py-0.5 bg-surface-dim rounded text-text font-bold">INC-8930</span>
+                    <span class="px-1.5 py-0.5 bg-warning-bg text-amber-300 rounded font-bold">P2 - HIGH</span>
+                    <span class="px-1.5 py-0.5 bg-surface-dim text-text-muted rounded">RSIM (Store Inventory)</span>
+                  </div>
+                  <h4 class="text-sm font-semibold text-text group-hover:text-primary transition-colors">RSIM Handheld Scanner Sync Failure in Central Warehouse</h4>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-surface-high text-text-muted text-[11px] font-mono">
+                    1h 10m tersisa
+                  </span>
+                  <span class="text-[10px] text-text-muted block font-mono mt-0.5">SLA: 48%</span>
+                </div>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden mt-2">
+                <div class="bg-primary h-full" style="width: 48%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-text-muted mt-2 pt-1.5 border-t border-outline/20">
+                <span class="font-mono text-[11px]">Assignee: <strong>Dewi Lestari</strong> (RSIM)</span>
+                <span class="text-primary font-mono text-[11px] group-hover:underline">Buka Detail &rarr;</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- COLUMN B: OPEN SERVICE REQUESTS -->
+        <div class="bg-surface-low rounded-xl border border-outline/40 p-4 space-y-3 shadow-md">
+          <div class="flex items-center justify-between border-b border-outline/30 pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-primary text-[20px]">assignment_turned_in</span>
+              <span class="font-bold text-sm text-text">OPEN SERVICE REQUESTS</span>
+              <span class="px-2 py-0.5 rounded bg-primary-dark text-blue-200 text-xs font-mono font-bold">62 ACTIVE</span>
+            </div>
+            <span class="text-[10px] font-mono text-primary font-bold bg-surface-high px-2 py-0.5 rounded border border-primary/30">SORTED BY DEADLINE</span>
+          </div>
+
+          <!-- Requests List -->
+          <div class="space-y-2.5">
+            <!-- Req 1: Critical -->
+            <div onclick="openTicketModal('REQ-4412')" class="group p-3 rounded-lg bg-surface-card border border-critical/50 hover:border-critical cursor-pointer transition-all bg-gradient-to-r from-critical-bg/20 via-surface-card to-surface-card">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="px-1.5 py-0.5 bg-surface-dim rounded text-primary font-bold">REQ-4412</span>
+                    <span class="px-1.5 py-0.5 bg-critical text-white rounded font-bold">CRITICAL PRIORITY</span>
+                    <span class="px-1.5 py-0.5 bg-surface-dim text-text-muted rounded">Surround Apps (POS Promo)</span>
+                  </div>
+                  <h4 class="text-sm font-semibold text-text group-hover:text-primary transition-colors">Flash Sale Price Matrix Hot-Deploy (All Stores)</h4>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-critical text-white text-[11px] font-mono font-bold">
+                    18m tersisa
+                  </span>
+                  <span class="text-[10px] text-critical block font-mono mt-0.5">SLA: 85% Elapsed</span>
+                </div>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden mt-2">
+                <div class="bg-critical h-full" style="width: 85%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-text-muted mt-2 pt-1.5 border-t border-outline/20">
+                <span class="font-mono text-[11px]">Assignee: <strong>Sarah Chen</strong> (Surround Apps)</span>
+                <span class="text-primary font-mono text-[11px] group-hover:underline">Buka Detail &rarr;</span>
+              </div>
+            </div>
+
+            <!-- Req 2: P2 -->
+            <div onclick="openTicketModal('REQ-4415')" class="group p-3 rounded-lg bg-surface-card border border-outline/40 hover:border-warning/70 cursor-pointer transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="px-1.5 py-0.5 bg-surface-dim rounded text-primary font-bold">REQ-4415</span>
+                    <span class="px-1.5 py-0.5 bg-warning-bg text-amber-300 rounded font-bold">P2 - HIGH</span>
+                    <span class="px-1.5 py-0.5 bg-surface-dim text-text-muted rounded">RDW (Exadata Data Mart)</span>
+                  </div>
+                  <h4 class="text-sm font-semibold text-text group-hover:text-warning transition-colors">RDW Daily Sales Data Partition Extension</h4>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-surface-high text-amber-300 text-[11px] font-mono font-bold border border-warning/30">
+                    55m tersisa
+                  </span>
+                  <span class="text-[10px] text-text-muted block font-mono mt-0.5">SLA: 60%</span>
+                </div>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden mt-2">
+                <div class="bg-amber-400 h-full" style="width: 60%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-text-muted mt-2 pt-1.5 border-t border-outline/20">
+                <span class="font-mono text-[11px]">Assignee: <strong>Aditya Wijaya</strong> (RDW)</span>
+                <span class="text-primary font-mono text-[11px] group-hover:underline">Buka Detail &rarr;</span>
+              </div>
+            </div>
+
+            <!-- Req 3: P3 -->
+            <div onclick="openTicketModal('REQ-4420')" class="group p-3 rounded-lg bg-surface-card border border-outline/40 hover:border-primary/70 cursor-pointer transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="px-1.5 py-0.5 bg-surface-dim rounded text-text font-bold">REQ-4420</span>
+                    <span class="px-1.5 py-0.5 bg-surface-high text-text-muted rounded">P3 - STANDARD</span>
+                    <span class="px-1.5 py-0.5 bg-surface-dim text-text-muted rounded">MFP - OBIEE</span>
+                  </div>
+                  <h4 class="text-sm font-semibold text-text group-hover:text-primary transition-colors">MFP Financial Plan Horizon Q1-2025 Model Refresh</h4>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-surface-high text-text-muted text-[11px] font-mono">
+                    2h 10m tersisa
+                  </span>
+                  <span class="text-[10px] text-text-muted block font-mono mt-0.5">SLA: 35%</span>
+                </div>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden mt-2">
+                <div class="bg-primary h-full" style="width: 35%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-text-muted mt-2 pt-1.5 border-t border-outline/20">
+                <span class="font-mono text-[11px]">Assignee: <strong>Fajar Ramadhan</strong> (MFP - OBIEE)</span>
+                <span class="text-primary font-mono text-[11px] group-hover:underline">Buka Detail &rarr;</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- BOTTOM SECTION: DISTRIBUSI BEBAN KERJA 5 TIM (INTERACTIVE PROTOTYPE) -->
+    <!-- ========================================================================= -->
+    <section class="space-y-4 pt-2">
+      <!-- Section Header -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline/30 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-2 h-6 bg-primary rounded-full shadow-sm shadow-primary/50"></div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-lg font-bold tracking-tight text-text">Distribusi Beban Kerja Tim (Work Load Matrix)</h2>
+              <span class="px-2 py-0.5 rounded-full bg-primary-dark text-primary text-xs font-mono font-bold">5 Tim Retail Core</span>
+            </div>
+            <p class="text-xs text-text-muted mt-0.5">Monitoring kapasitas antrean Open vs Pending, status P1/P2, dan rincian interaktif per Agent &amp; Tiket.</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono text-primary bg-primary-dark/40 px-3 py-1.5 rounded-lg border border-primary/40 flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[15px] animate-bounce">touch_app</span> Klik tim di bawah untuk drill-down agent
+          </span>
+        </div>
+      </div>
+
+      <!-- 5-TEAM INTERACTIVE CARDS GRID -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5" id="team-selector-grid">
+
+        <!-- TEAM 1: RMS -->
+        <div onclick="selectTeam('rms')" id="team-tab-rms" class="team-card cursor-pointer p-4 rounded-xl bg-surface-card border-2 border-outline/40 hover:border-primary/70 transition-all flex flex-col justify-between group">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="text-sm font-bold text-text group-hover:text-primary transition-colors flex items-center gap-1 font-mono">
+                  RMS
+                  <span class="material-symbols-outlined text-[14px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">open_in_new</span>
+                </span>
+                <span class="text-[10px] text-text-muted block">Retail Management System</span>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-warning-bg text-amber-300 border border-warning/30">84% HIGH</span>
+            </div>
+            <p class="text-[11px] text-text-muted line-clamp-1">Item Master, PO, Deals, Stock SOH</p>
+
+            <div class="grid grid-cols-3 gap-1.5 py-1.5 px-2 bg-surface-dim rounded-lg text-center font-mono border border-outline/30">
+              <div><span class="text-[9px] text-text-muted block">Open</span><span class="text-sm font-bold text-text">16</span></div>
+              <div><span class="text-[9px] text-text-muted block">Pending</span><span class="text-sm font-bold text-text-muted">9</span></div>
+              <div><span class="text-[9px] text-critical block">P1/P2</span><span class="text-sm font-bold text-critical">2</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[10px] font-mono text-text-muted">
+                <span>Open 64%</span><span>Pending 36%</span>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden flex">
+                <div class="bg-primary h-full" style="width: 64%"></div>
+                <div class="bg-outline h-full" style="width: 36%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 pt-2 border-t border-outline/20 flex items-center justify-between text-[11px]">
+            <span class="text-text-muted">Lead: <strong class="text-text">Maya Lin</strong></span>
+            <span class="font-mono text-primary text-[10px]">5 Agents</span>
+          </div>
+        </div>
+
+        <!-- TEAM 2: RSIM -->
+        <div onclick="selectTeam('rsim')" id="team-tab-rsim" class="team-card cursor-pointer p-4 rounded-xl bg-surface-card border-2 border-outline/40 hover:border-primary/70 transition-all flex flex-col justify-between group">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="text-sm font-bold text-text group-hover:text-primary transition-colors flex items-center gap-1 font-mono">
+                  RSIM
+                  <span class="material-symbols-outlined text-[14px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">open_in_new</span>
+                </span>
+                <span class="text-[10px] text-text-muted block">Store Inventory Mgmt</span>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-primary-dark/60 text-primary border border-primary/30">68% NORMAL</span>
+            </div>
+            <p class="text-[11px] text-text-muted line-clamp-1">Store Receiving, Scanner, Transfer</p>
+
+            <div class="grid grid-cols-3 gap-1.5 py-1.5 px-2 bg-surface-dim rounded-lg text-center font-mono border border-outline/30">
+              <div><span class="text-[9px] text-text-muted block">Open</span><span class="text-sm font-bold text-text">12</span></div>
+              <div><span class="text-[9px] text-text-muted block">Pending</span><span class="text-sm font-bold text-text-muted">6</span></div>
+              <div><span class="text-[9px] text-critical block">P1/P2</span><span class="text-sm font-bold text-amber-300">1</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[10px] font-mono text-text-muted">
+                <span>Open 67%</span><span>Pending 33%</span>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden flex">
+                <div class="bg-primary h-full" style="width: 67%"></div>
+                <div class="bg-outline h-full" style="width: 33%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 pt-2 border-t border-outline/20 flex items-center justify-between text-[11px]">
+            <span class="text-text-muted">Lead: <strong class="text-text">Dewi Lestari</strong></span>
+            <span class="font-mono text-primary text-[10px]">4 Agents</span>
+          </div>
+        </div>
+
+        <!-- TEAM 3: RDW -->
+        <div onclick="selectTeam('rdw')" id="team-tab-rdw" class="team-card cursor-pointer p-4 rounded-xl bg-surface-card border-2 border-outline/40 hover:border-primary/70 transition-all flex flex-col justify-between group">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="text-sm font-bold text-text group-hover:text-primary transition-colors flex items-center gap-1 font-mono">
+                  RDW
+                  <span class="material-symbols-outlined text-[14px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">open_in_new</span>
+                </span>
+                <span class="text-[10px] text-text-muted block">Retail Data Warehouse</span>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-primary-dark/60 text-primary border border-primary/30">72% NORMAL</span>
+            </div>
+            <p class="text-[11px] text-text-muted line-clamp-1">ODI ETL, Exadata Fact, Marts</p>
+
+            <div class="grid grid-cols-3 gap-1.5 py-1.5 px-2 bg-surface-dim rounded-lg text-center font-mono border border-outline/30">
+              <div><span class="text-[9px] text-text-muted block">Open</span><span class="text-sm font-bold text-text">10</span></div>
+              <div><span class="text-[9px] text-text-muted block">Pending</span><span class="text-sm font-bold text-text-muted">7</span></div>
+              <div><span class="text-[9px] text-critical block">P1/P2</span><span class="text-sm font-bold text-amber-300">1</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[10px] font-mono text-text-muted">
+                <span>Open 59%</span><span>Pending 41%</span>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden flex">
+                <div class="bg-primary h-full" style="width: 59%"></div>
+                <div class="bg-outline h-full" style="width: 41%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 pt-2 border-t border-outline/20 flex items-center justify-between text-[11px]">
+            <span class="text-text-muted">Lead: <strong class="text-text">Aditya W.</strong></span>
+            <span class="font-mono text-primary text-[10px]">4 Agents</span>
+          </div>
+        </div>
+
+        <!-- TEAM 4: MFP - OBIEE -->
+        <div onclick="selectTeam('mfp')" id="team-tab-mfp" class="team-card cursor-pointer p-4 rounded-xl bg-surface-card border-2 border-outline/40 hover:border-primary/70 transition-all flex flex-col justify-between group">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="text-sm font-bold text-text group-hover:text-primary transition-colors flex items-center gap-1 font-mono">
+                  MFP - OBIEE
+                  <span class="material-symbols-outlined text-[14px] text-primary opacity-0 group-hover:opacity-100 transition-opacity">open_in_new</span>
+                </span>
+                <span class="text-[10px] text-text-muted block">Planning &amp; Analytics</span>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-primary-dark/60 text-primary border border-primary/30">60% NORMAL</span>
+            </div>
+            <p class="text-[11px] text-text-muted line-clamp-1">RPAS Engine, OTB Budget, BI</p>
+
+            <div class="grid grid-cols-3 gap-1.5 py-1.5 px-2 bg-surface-dim rounded-lg text-center font-mono border border-outline/30">
+              <div><span class="text-[9px] text-text-muted block">Open</span><span class="text-sm font-bold text-text">8</span></div>
+              <div><span class="text-[9px] text-text-muted block">Pending</span><span class="text-sm font-bold text-text-muted">4</span></div>
+              <div><span class="text-[9px] text-critical block">P1/P2</span><span class="text-sm font-bold text-text">0</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[10px] font-mono text-text-muted">
+                <span>Open 67%</span><span>Pending 33%</span>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden flex">
+                <div class="bg-primary h-full" style="width: 67%"></div>
+                <div class="bg-outline h-full" style="width: 33%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 pt-2 border-t border-outline/20 flex items-center justify-between text-[11px]">
+            <span class="text-text-muted">Lead: <strong class="text-text">Fajar R.</strong></span>
+            <span class="font-mono text-primary text-[10px]">3 Agents</span>
+          </div>
+        </div>
+
+        <!-- TEAM 5: SURROUND APPS -->
+        <div onclick="selectTeam('surround')" id="team-tab-surround" class="team-card cursor-pointer p-4 rounded-xl bg-surface-card border-2 border-outline/40 hover:border-critical transition-all flex flex-col justify-between group bg-gradient-to-b from-critical-bg/15 to-surface-card">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="text-sm font-bold text-text group-hover:text-critical transition-colors flex items-center gap-1 font-mono">
+                  Surround Apps
+                  <span class="material-symbols-outlined text-[14px] text-critical opacity-0 group-hover:opacity-100 transition-opacity">open_in_new</span>
+                </span>
+                <span class="text-[10px] text-text-muted block">POS, E-Com &amp; Gateway</span>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-critical text-white animate-pulse">93% OVERLOAD</span>
+            </div>
+            <p class="text-[11px] text-text-muted line-clamp-1">POS Checkout, Payment, Marketplace</p>
+
+            <div class="grid grid-cols-3 gap-1.5 py-1.5 px-2 bg-surface-dim rounded-lg text-center font-mono border border-outline/30">
+              <div><span class="text-[9px] text-text-muted block">Open</span><span class="text-sm font-bold text-text">24</span></div>
+              <div><span class="text-[9px] text-text-muted block">Pending</span><span class="text-sm font-bold text-text-muted">14</span></div>
+              <div><span class="text-[9px] text-critical block">P1 Active</span><span class="text-sm font-bold text-critical">3</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[10px] font-mono text-text-muted">
+                <span>Open 63%</span><span>Pending 37%</span>
+              </div>
+              <div class="w-full bg-surface-dim h-1.5 rounded-full overflow-hidden flex">
+                <div class="bg-critical h-full" style="width: 63%"></div>
+                <div class="bg-outline h-full" style="width: 37%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 pt-2 border-t border-outline/20 flex items-center justify-between text-[11px]">
+            <span class="text-text-muted">Lead: <strong class="text-text">Reza P.</strong></span>
+            <span class="font-mono text-critical font-bold text-[10px]">6 Agents</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ========================================================================= -->
+      <!-- DYNAMIC DRILL-DOWN PANEL: AGENTS & CURRENT TICKETS PER AGENT -->
+      <!-- ========================================================================= -->
+      <div class="bg-surface-low rounded-xl border border-outline/50 p-5 space-y-4 shadow-xl">
+        
+        <!-- Drilldown Header -->
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline/30 pb-3">
+          <div class="flex items-center gap-3">
+            <div id="drilldown-icon-box" class="w-10 h-10 rounded-lg bg-surface-high border border-outline/40 flex items-center justify-center text-primary">
+              <span class="material-symbols-outlined text-[24px]" id="drilldown-icon">shopping_cart</span>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-base font-bold text-text font-mono" id="drilldown-team-title">Surround Apps</h3>
+                <span id="drilldown-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-critical text-white">93% CAPACITY OVERLOAD</span>
+              </div>
+              <p class="text-xs text-text-muted mt-0.5" id="drilldown-team-desc">POS offline-online sync, QRIS payment gateway, loyalty vouchers, dan marketplace orders.</p>
+            </div>
+          </div>
+
+          <!-- Filter Agent Buttons -->
+          <div class="flex items-center gap-1.5 bg-surface-dim p-1 rounded-lg border border-outline/40 font-mono text-xs">
+            <button onclick="setAgentFilter('all')" id="filter-agent-all" class="px-3 py-1 rounded bg-primary text-black font-bold transition-all">
+              Semua Agent (<span id="count-all">6</span>)
+            </button>
+            <button onclick="setAgentFilter('overloaded')" id="filter-agent-overload" class="px-3 py-1 rounded text-text-muted hover:text-text transition-all">
+              Overloaded (<span id="count-overload">2</span>)
+            </button>
+            <button onclick="setAgentFilter('oncall')" id="filter-agent-oncall" class="px-3 py-1 rounded text-text-muted hover:text-text transition-all">
+              On-Call (<span id="count-oncall">2</span>)
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Agent Cards Container -->
+        <div class="space-y-3" id="agents-list-container">
+          <!-- Rendered by JS -->
+        </div>
+
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ========================================================================= -->
+  <!-- MODAL DETAIL TIKET (INTERAKTIF & TEST KLIK) -->
+  <!-- ========================================================================= -->
+  <div id="ticket-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-surface-low border border-outline/60 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl animate-in fade-in duration-150">
+      <!-- Modal Header -->
+      <div class="p-4 bg-surface-card flex items-center justify-between border-b border-outline/30">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-[22px]">confirmation_number</span>
+          <span class="font-mono font-bold text-sm text-primary" id="m-id">INC-8921</span>
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold" id="m-priority">P1 - CRITICAL</span>
+        </div>
+        <button onclick="closeTicketModal()" class="text-text-muted hover:text-text p-1 rounded hover:bg-surface-high">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div>
+          <span class="text-[11px] font-mono text-text-muted uppercase" id="m-team">Surround Apps</span>
+          <h3 class="text-base font-bold text-text mt-0.5" id="m-title">Payment Gateway Core API 500 Outage</h3>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 bg-surface-dim rounded-xl border border-outline/30 font-mono text-center text-xs">
+          <div><span class="text-text-muted text-[10px] block">Assignee</span><span class="font-bold text-text" id="m-assignee">Reza Pratama</span></div>
+          <div><span class="text-text-muted text-[10px] block">Queue Type</span><span class="font-bold text-primary" id="m-type">Incident</span></div>
+          <div><span class="text-text-muted text-[10px] block">SLA Sisa</span><span class="font-bold text-critical" id="m-sla">14m 20s</span></div>
+          <div><span class="text-text-muted text-[10px] block">Status</span><span class="font-bold text-amber-300" id="m-status">In Progress</span></div>
+        </div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] font-mono text-text-muted uppercase">Deskripsi &amp; Investigasi Root-Cause</span>
+          <p class="text-xs text-text bg-surface-card p-3 rounded-lg border border-outline/30 leading-relaxed font-mono" id="m-desc">
+            Core POS integration returning HTTP 500 on all offline-to-online settlement jobs across 240 hypermarket stores.
+          </p>
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <span class="text-[11px] font-mono text-text-muted uppercase">Interactive Quick Actions</span>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
+            <button onclick="handleAction('Tiket berhasil di-reassign ke on-call secondary engineer')" class="p-2 rounded bg-surface-card hover:bg-surface-high border border-outline/40 text-text transition-colors flex items-center justify-center gap-1">
+              <span class="material-symbols-outlined text-[15px]">person_add</span> Reassign
+            </button>
+            <button onclick="handleAction('SLA diperpanjang dengan alasan pending vendor Oracle')" class="p-2 rounded bg-surface-card hover:bg-surface-high border border-outline/40 text-amber-300 transition-colors flex items-center justify-center gap-1">
+              <span class="material-symbols-outlined text-[15px]">pause_circle</span> Pause SLA
+            </button>
+            <button onclick="handleAction('Eskalasi darurat terkirim ke War Room L3 Lead')" class="p-2 rounded bg-critical-bg hover:opacity-90 border border-critical/50 text-red-200 transition-colors flex items-center justify-center gap-1 font-bold">
+              <span class="material-symbols-outlined text-[15px]">crisis_alert</span> Escalate L3
+            </button>
+            <button onclick="handleAction('Draft resolusi tersimpan. Tiket ditandai Resolved!')" class="p-2 rounded bg-primary text-black font-bold hover:bg-primary/90 transition-colors flex items-center justify-center gap-1">
+              <span class="material-symbols-outlined text-[15px]">check_circle</span> Resolve
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-3 bg-surface-card flex items-center justify-between border-t border-outline/30 text-xs font-mono">
+        <span class="text-text-muted">TRACE-ID: 9842-POS-RMS</span>
+        <button onclick="closeTicketModal()" class="px-3 py-1.5 rounded bg-surface-high text-text hover:bg-surface-highest border border-outline/40">
+          Tutup Jendela
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-surface-high border border-primary text-text text-xs font-mono shadow-2xl transition-all transform translate-y-20 opacity-0 pointer-events-none flex items-center gap-2">
+    <span class="material-symbols-outlined text-primary text-[18px]">info</span>
+    <span id="toast-text">Notifikasi</span>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- VANILLA JS DATA & INTERACTION SCRIPT -->
+  <!-- ========================================================================= -->
+  <script>
+    // DATA SOURCE UNTUK 5 TIM SPESIFIK & TIKET SETIAP AGENT
+    const TEAMS = {
+      surround: {
+        id: "surround",
+        name: "Surround Apps",
+        fullName: "Surround Apps (POS Integration, E-Commerce, Loyalty & Payment Gateway)",
+        icon: "shopping_cart_checkout",
+        statusBadge: "93% CAPACITY OVERLOAD",
+        statusColor: "bg-critical text-white",
+        desc: "Sub-sistem eksternal integrasi kasir POS toko fisik, sync stock marketplace (Tokopedia/Shopee), loyalty reward points, & payment gateway provider.",
+        agents: [
+          {
+            name: "Reza Pratama",
+            role: "Lead Systems Engineer",
+            badge: "ON-CALL LEAD",
+            status: "overloaded",
+            openCount: 6,
+            pendingCount: 3,
+            tickets: [
+              { id: "INC-8921", type: "Incident", priority: "P1", title: "Payment Gateway Core API 500 Outage", sla: "14m tersisa", status: "In Progress", statusColor: "text-critical bg-critical-bg/40", desc: "Core POS integration returning HTTP 500 on all offline-to-online settlement jobs across 240 hypermarket stores." },
+              { id: "INC-8942", type: "Incident", priority: "P2", title: "Tokopedia Multi-Store Stock Sync Throttled by API Rate Limit", sla: "48m tersisa", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Rate limiter 429 received from marketplace open API gateway during peak flash sale hours." },
+              { id: "REQ-4412", type: "Request", priority: "P1", title: "Flash Sale Price Matrix Hot-Deploy (All POS Stores)", sla: "18m tersisa", status: "Awaiting Sync", statusColor: "text-primary bg-primary-dark/40", desc: "Deploy emergency markdown price override for 12 SKU electronics nationwide prior to midnight campaign launch." }
+            ]
+          },
+          {
+            name: "Sarah Chen",
+            role: "POS Integration Specialist",
+            badge: "ON-DUTY",
+            status: "overloaded",
+            openCount: 5,
+            pendingCount: 4,
+            tickets: [
+              { id: "INC-8938", type: "Incident", priority: "P2", title: "Shopee Order Webhook Payload Validation Checksum Failure", sla: "1h 15m", status: "Pending Vendor", statusColor: "text-amber-400 bg-surface-high", desc: "HMAC signature mismatch on marketplace order dispatch notification." },
+              { id: "REQ-4430", type: "Request", priority: "P2", title: "New EDC Terminal QRIS Dynamic Interface Provisioning (Store #104)", sla: "2h 30m", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Configure TLS certificate and terminal ID on regional banking switch." }
+            ]
+          },
+          {
+            name: "Denny Wicaksono",
+            role: "Loyalty & CRM Engineer",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 4,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4435", type: "Request", priority: "P3", title: "Loyalty Voucher Tier Bulk Import for Super Weekend Promo", sla: "3h 40m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Process 50,000 barcode vouchers into Redis cache cluster." },
+              { id: "INC-8950", type: "Incident", priority: "P3", title: "Member Points Double Accumulation Bug on Split Payments", sla: "4h 10m", status: "Awaiting Feedback", statusColor: "text-text-muted bg-surface-high", desc: "Investigating loyalty microservice rule engine when cash + credit card split tender is executed." }
+            ]
+          },
+          {
+            name: "Ari Prasetyo",
+            role: "Payment Switch Engineer",
+            badge: "ON-CALL",
+            status: "normal",
+            openCount: 4,
+            pendingCount: 2,
+            tickets: [
+              { id: "INC-8955", type: "Incident", priority: "P2", title: "BCA Virtual Account Callback Latency Spike > 1800ms", sla: "1h 40m", status: "Pending Vendor", statusColor: "text-amber-400 bg-surface-high", desc: "Escalated to BCA IT Operations team; waiting for network edge routing fix." }
+            ]
+          },
+          {
+            name: "Nita Anggraini",
+            role: "Middleware Integration",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4440", type: "Request", priority: "P3", title: "Kafka Topic Partition Rebalance for POS Transaction Bus", sla: "5h 20m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Scaling pos.transactions.v1 consumer groups from 12 to 24 partitions." }
+            ]
+          },
+          {
+            name: "Bayu Kristianto",
+            role: "Junior Integration Tech",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4448", type: "Request", priority: "P3", title: "Rotate POS Store Certificate Authority Root Bundle", sla: "6h", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Routine annual keystore renewal across regional POS master servers." }
+            ]
+          }
+        ]
+      },
+
+      rms: {
+        id: "rms",
+        name: "RMS",
+        fullName: "RMS (Retail Management System)",
+        icon: "inventory_2",
+        statusBadge: "84% HIGH CAPACITY",
+        statusColor: "bg-warning-bg text-amber-300 border border-warning/40",
+        desc: "Inti Oracle Retail Suite: Item Master, Merchandising Hierarchy, Purchase Orders, Deals, dan Transaksi Stok SOH Pusat.",
+        agents: [
+          {
+            name: "Maya Lin",
+            role: "Lead Oracle RMS DBA & Functional",
+            badge: "ON-CALL LEAD",
+            status: "overloaded",
+            openCount: 5,
+            pendingCount: 3,
+            tickets: [
+              { id: "INC-8924", type: "Incident", priority: "P2", title: "RMS Batch Stock Reconciliation Stalled at Phase 3", sla: "42m tersisa", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Oracle RMS batch run item-loc-soh update stopped with ORA-00060 deadlock on table ITEM_LOC_SOH." },
+              { id: "INC-8919", type: "Incident", priority: "P1", title: "Item Master Barcode Collision on Fresh Produce Category", sla: "25m tersisa", status: "In Progress", statusColor: "text-critical bg-critical-bg/40", desc: "Duplicate EAN-13 assigned to distinct SKU variants causing warehouse reception errors." }
+            ]
+          },
+          {
+            name: "Hendra Gunawan",
+            role: "Senior Merchandising Specialist",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 4,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4418", type: "Request", priority: "P2", title: "Emergency Purchase Order Auto-Creation for Dairy Supplier", sla: "1h 10m", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Manual release of EDI PO 850 file due to supplier catalog re-indexing." }
+            ]
+          },
+          {
+            name: "Rizky Santoso",
+            role: "Batch & Interface Engineer",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 2,
+            tickets: [
+              { id: "INC-8945", type: "Incident", priority: "P3", title: "ReSA (Sales Audit) Transaction Rollup Staged Records Lag", sla: "2h 45m", status: "Pending Vendor", statusColor: "text-amber-400 bg-surface-high", desc: "ReSA audit queues congested with 140,000 store register records." }
+            ]
+          },
+          {
+            name: "Siti Rahma",
+            role: "Pricing & Deals Analyst",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4425", type: "Request", priority: "P3", title: "Complex Promotion Deal Rule Definition in RPM", sla: "4h", status: "Awaiting Feedback", statusColor: "text-text-muted bg-surface-high", desc: "Configure multi-buy discount tier rules for FMCG private labels." }
+            ]
+          },
+          {
+            name: "Dimas Nugroho",
+            role: "Database Support Engineer",
+            badge: "ON-CALL",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4432", type: "Request", priority: "P3", title: "Rebuild Unusable Indexes on TRAN_DATA Table", sla: "5h", status: "Scheduled", statusColor: "text-primary bg-primary-dark/40", desc: "Maintenance window scheduled for 02:00 AM tonight." }
+            ]
+          }
+        ]
+      },
+
+      rsim: {
+        id: "rsim",
+        name: "RSIM",
+        fullName: "RSIM (Retail Store Inventory Management)",
+        icon: "shelves",
+        statusBadge: "68% NORMAL CAPACITY",
+        statusColor: "bg-primary-dark/60 text-primary border border-primary/30",
+        desc: "Aplikasi inventaris toko fisik, handheld scanner Zebra/Honeywell, receiving barang masuk, transfer antar-toko, dan stock opname toko.",
+        agents: [
+          {
+            name: "Dewi Lestari",
+            role: "RSIM Systems Lead",
+            badge: "ON-CALL LEAD",
+            status: "normal",
+            openCount: 4,
+            pendingCount: 2,
+            tickets: [
+              { id: "INC-8930", type: "Incident", priority: "P2", title: "RSIM Handheld Scanner Sync Failure in Central Warehouse", sla: "1h 10m", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Zebra TC52 handheld scanner batches throwing HTTP 504 gateway timeout while posting receiving receipts to RSIM database." },
+              { id: "INC-8951", type: "Incident", priority: "P3", title: "Store Transfer ASN Discrepancy on Regional Depot #03", sla: "3h 20m", status: "Pending Store", statusColor: "text-text-muted bg-surface-high", desc: "In-transit quantity variance between Store 42 and Store 88 shipment manifest." }
+            ]
+          },
+          {
+            name: "Budi Darmawan",
+            role: "Store Hardware & Scanner Tech",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4422", type: "Request", priority: "P3", title: "Deploy 25 New Handheld Terminal Scanners (Region West)", sla: "3h 40m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Staging APK firmware v4.14 with WPA3 Enterprise wireless profile." }
+            ]
+          },
+          {
+            name: "Clara Tanuwidjaja",
+            role: "Inventory Audit Analyst",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4438", type: "Request", priority: "P3", title: "Stock Take Cycle Count Template Initialization for Supermarket", sla: "4h", status: "Awaiting Feedback", statusColor: "text-text-muted bg-surface-high", desc: "Generating blind count sheets for annual inventory audit." }
+            ]
+          },
+          {
+            name: "Eko Prasetyo",
+            role: "Store Support Tech",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 1,
+            tickets: [
+              { id: "INC-8960", type: "Incident", priority: "P3", title: "Local Store Cache DB Corruption in Store #15", sla: "4h 30m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "SQLite local sync replica locked after power outage." }
+            ]
+          }
+        ]
+      },
+
+      rdw: {
+        id: "rdw",
+        name: "RDW",
+        fullName: "RDW (Retail Data Warehouse)",
+        icon: "database",
+        statusBadge: "72% NORMAL CAPACITY",
+        statusColor: "bg-primary-dark/60 text-primary border border-primary/30",
+        desc: "Oracle Data Integrator (ODI), Exadata Data Warehouse, agregasi data penjualan historis, faktur, dan pemodelan OLAP analitik retail.",
+        agents: [
+          {
+            name: "Aditya Wijaya",
+            role: "Data Engineering Lead",
+            badge: "ON-CALL LEAD",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4415", type: "Request", priority: "P2", title: "RDW Daily Sales Data Partition Extension (Exadata Cluster)", sla: "55m tersisa", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Extend monthly partition tables on Exadata cluster to accommodate Q4 holiday volume surge." },
+              { id: "INC-8940", type: "Incident", priority: "P2", title: "ODI Daily Sales Aggregation Package FAILED with ORA-01653", sla: "1h tersisa", status: "In Progress", statusColor: "text-amber-300 bg-warning-bg/40", desc: "Tablespace TS_RDW_FACT unable to extend by 8192 in tablespace." }
+            ]
+          },
+          {
+            name: "Rina Kusuma",
+            role: "Senior ETL Developer",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4429", type: "Request", priority: "P3", title: "Extract Historical 2-Year POS Sales for Data Science Team", sla: "2h 50m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Export compressed Parquet datasets into S3 bucket." }
+            ]
+          },
+          {
+            name: "Gilang Permana",
+            role: "Exadata & Storage Administrator",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 2,
+            tickets: [
+              { id: "INC-8948", type: "Incident", priority: "P3", title: "Exadata Cell Disk Alert (Flash Storage Latency Degradation)", sla: "3h 15m", status: "Pending Vendor", statusColor: "text-amber-400 bg-surface-high", desc: "SR opened with Oracle Hardware Support for cell disk controller replacement." }
+            ]
+          },
+          {
+            name: "Kevin Pratomo",
+            role: "Data Pipeline Tech",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4445", type: "Request", priority: "P3", title: "Configure New Supplier Dim Mapping in ODI Topology", sla: "5h", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Add cross-reference attributes for direct-store-delivery vendors." }
+            ]
+          }
+        ]
+      },
+
+      mfp: {
+        id: "mfp",
+        name: "MFP - OBIEE",
+        fullName: "MFP - OBIEE (Merchandise Financial Planning & OBIEE Reporting)",
+        icon: "query_stats",
+        statusBadge: "60% NORMAL CAPACITY",
+        statusColor: "bg-primary-dark/60 text-primary border border-primary/30",
+        desc: "Perencanaan finansial merchandise (RPAS MFP), alokasi budget OTB (Open-to-Buy), estimasi margin, dan pelaporan enterprise OBIEE executive dashboard.",
+        agents: [
+          {
+            name: "Fajar Ramadhan",
+            role: "MFP/RPAS Lead Specialist",
+            badge: "ON-CALL LEAD",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4420", type: "Request", priority: "P3", title: "MFP Financial Plan Horizon Q1-2025 Model Refresh", sla: "2h 10m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Recalibrate seasonal coefficient curves in RPAS MFP engine for Fashion & Groceries categories." },
+              { id: "INC-8958", type: "Incident", priority: "P3", title: "OBIEE Executive Margin Report Discrepancy vs RMS Ledger", sla: "3h 45m", status: "In Progress", statusColor: "text-primary bg-primary-dark/40", desc: "Investigating formula inconsistency in calculated net markup percentage." }
+            ]
+          },
+          {
+            name: "Nadia Safitri",
+            role: "OBIEE Senior BI Engineer",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 3,
+            pendingCount: 2,
+            tickets: [
+              { id: "REQ-4433", type: "Request", priority: "P3", title: "Create Weekly Store Manager P&L Flash Report in OBIEE", sla: "4h", status: "Awaiting Feedback", statusColor: "text-text-muted bg-surface-high", desc: "Draft layout shared with District Retail Heads for approval." }
+            ]
+          },
+          {
+            name: "Yoga Pratama",
+            role: "RPAS Calculation Engine Tech",
+            badge: "ON-DUTY",
+            status: "normal",
+            openCount: 2,
+            pendingCount: 1,
+            tickets: [
+              { id: "REQ-4450", type: "Request", priority: "P3", title: "Reset Planning Workbook Lock for Category Manager Groceries", sla: "5h", status: "Completed", statusColor: "text-success bg-surface-high", desc: "Released concurrent user lock on Q4 promo workbook." }
+            ]
+          }
+        ]
+      }
+    };
+
+    let activeTeamKey = "surround";
+    let activeAgentFilter = "all";
+
+    // INIT
+    document.addEventListener("DOMContentLoaded", () => {
+      selectTeam("surround");
+    });
+
+    // SELECT TEAM LOGIC
+    function selectTeam(key) {
+      if (!TEAMS[key]) return;
+      activeTeamKey = key;
+
+      // Update card visual selection
+      document.querySelectorAll(".team-card").forEach(c => {
+        c.classList.remove("ring-2", "ring-primary", "border-primary", "bg-surface-high");
+        c.classList.add("border-outline/40");
+      });
+
+      const selected = document.getElementById("team-tab-" + key);
+      if (selected) {
+        selected.classList.remove("border-outline/40");
+        selected.classList.add("ring-2", "ring-primary", "border-primary", "bg-surface-high");
+      }
+
+      // Update Drilldown Header
+      const team = TEAMS[key];
+      document.getElementById("drilldown-team-title").textContent = team.fullName;
+      document.getElementById("drilldown-team-desc").textContent = team.desc;
+      document.getElementById("drilldown-icon").textContent = team.icon;
+
+      const badge = document.getElementById("drilldown-status-badge");
+      badge.textContent = team.statusBadge;
+      badge.className = "px-2.5 py-0.5 rounded-full text-xs font-mono font-bold " + team.statusColor;
+
+      // Reset filter
+      activeAgentFilter = "all";
+      updateFilterButtons();
+
+      renderAgents();
+    }
+
+    function setAgentFilter(filter) {
+      activeAgentFilter = filter;
+      updateFilterButtons();
+      renderAgents();
+    }
+
+    function updateFilterButtons() {
+      const allBtn = document.getElementById("filter-agent-all");
+      const overloadBtn = document.getElementById("filter-agent-overload");
+      const oncallBtn = document.getElementById("filter-agent-oncall");
+
+      [allBtn, overloadBtn, oncallBtn].forEach(b => {
+        b.className = "px-3 py-1 rounded text-text-muted hover:text-text transition-all";
+      });
+
+      if (activeAgentFilter === "all") {
+        allBtn.className = "px-3 py-1 rounded bg-primary text-black font-bold transition-all";
+      } else if (activeAgentFilter === "overloaded") {
+        overloadBtn.className = "px-3 py-1 rounded bg-critical text-white font-bold transition-all";
+      } else if (activeAgentFilter === "oncall") {
+        oncallBtn.className = "px-3 py-1 rounded bg-primary text-black font-bold transition-all";
+      }
+    }
+
+    // RENDER AGENTS & TICKETS
+    function renderAgents() {
+      const team = TEAMS[activeTeamKey];
+      const container = document.getElementById("agents-list-container");
+      container.innerHTML = "";
+
+      // Count metrics
+      const total = team.agents.length;
+      const overloaded = team.agents.filter(a => a.status === "overloaded").length;
+      const oncall = team.agents.filter(a => a.badge.includes("ON-CALL")).length;
+
+      document.getElementById("count-all").textContent = total;
+      document.getElementById("count-overload").textContent = overloaded;
+      document.getElementById("count-oncall").textContent = oncall;
+
+      let filtered = team.agents;
+      if (activeAgentFilter === "overloaded") filtered = team.agents.filter(a => a.status === "overloaded");
+      if (activeAgentFilter === "oncall") filtered = team.agents.filter(a => a.badge.includes("ON-CALL"));
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="p-6 text-center text-text-muted font-mono text-xs border border-outline/30 rounded-xl bg-surface-card">
+            Tidak ada agent yang cocok dengan filter saat ini.
+          </div>
+        `;
+        return;
+      }
+
+      filtered.forEach(agent => {
+        const isOver = agent.status === "overloaded";
+        const card = document.createElement("div");
+        card.className = `p-4 rounded-xl border transition-all ${
+          isOver 
+            ? "bg-surface-card border-critical/50 bg-gradient-to-r from-critical-bg/15 via-surface-card to-surface-card" 
+            : "bg-surface-card border-outline/40 hover:border-primary/50"
+        } flex flex-col lg:flex-row gap-4`;
+
+        // Generate tickets list HTML
+        let ticketsHtml = "";
+        agent.tickets.forEach(t => {
+          const isP1 = t.priority === "P1";
+          ticketsHtml += `
+            <div onclick="openTicketModalDirect('${t.id}', '${t.title}', '${t.priority}', '${team.name}', '${agent.name}', '${t.sla}', '${t.desc}', '${t.type}')" class="p-2.5 rounded-lg bg-surface-dim hover:bg-surface-high border border-outline/30 cursor-pointer transition-all flex flex-col justify-between gap-1 group">
+              <div class="flex items-center justify-between gap-1">
+                <div class="flex items-center gap-1.5 font-mono text-[10px]">
+                  <span class="font-bold text-primary">${t.id}</span>
+                  <span class="px-1.5 py-0.2 rounded font-bold ${isP1 ? 'bg-critical text-white' : 'bg-surface-high text-amber-300'}">${t.priority}</span>
+                  <span class="text-text-muted">${t.type}</span>
+                </div>
+                <span class="text-[10px] font-mono font-bold ${isP1 ? 'text-critical' : 'text-text-muted'}">${t.sla}</span>
+              </div>
+              <p class="text-xs text-text font-medium group-hover:text-primary transition-colors line-clamp-1">${t.title}</p>
+              <div class="flex items-center justify-between pt-1 border-t border-outline/20 text-[10px] font-mono text-text-muted">
+                <span class="px-1.5 py-0.5 rounded ${t.statusColor}">${t.status}</span>
+                <span class="text-primary group-hover:underline">Detail &rarr;</span>
+              </div>
+            </div>
+          `;
+        });
+
+        card.innerHTML = `
+          <!-- Left: Agent Identity -->
+          <div class="w-full lg:w-64 shrink-0 flex flex-col justify-between pb-3 lg:pb-0 lg:pr-4 border-b lg:border-b-0 lg:border-r border-outline/30">
+            <div class="space-y-2">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-full bg-primary-dark border border-primary/40 flex items-center justify-center font-mono font-bold text-xs text-primary">
+                  ${agent.name.split(' ').map(n=>n[0]).join('')}
+                </div>
+                <div>
+                  <h4 class="text-sm font-bold text-text leading-tight">${agent.name}</h4>
+                  <span class="text-[11px] text-text-muted leading-tight block">${agent.role}</span>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${agent.badge.includes('LEAD') ? 'bg-critical text-white' : 'bg-surface-high text-primary'}">${agent.badge}</span>
+                ${isOver ? '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-critical-bg text-red-200">OVERLOAD</span>' : '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-surface-high text-success">OPTIMAL</span>'}
+              </div>
+            </div>
+
+            <!-- Agent Workload Stats -->
+            <div class="mt-3 p-2 bg-surface-dim rounded-lg border border-outline/30 flex items-center justify-between font-mono text-xs">
+              <div><span class="text-[9px] text-text-muted block">Open Tickets</span><span class="font-bold text-text">${agent.openCount}</span></div>
+              <div class="text-center"><span class="text-[9px] text-text-muted block">Pending</span><span class="font-bold text-text-muted">${agent.pendingCount}</span></div>
+              <div class="text-right"><span class="text-[9px] text-text-muted block">Total Load</span><span class="font-bold text-primary">${agent.openCount + agent.pendingCount}</span></div>
+            </div>
+          </div>
+
+          <!-- Right: Tickets List assigned to this Agent -->
+          <div class="flex-1 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-mono font-semibold text-text-muted uppercase">Sedang Menangani Tiket (${agent.tickets.length})</span>
+              <button onclick="showToast('Rebalance workload dialog untuk ${agent.name}')" class="text-[11px] font-mono text-primary hover:underline">Rebalance Workload</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+              ${ticketsHtml}
+            </div>
+          </div>
+        `;
+
+        container.appendChild(card);
+      });
+    }
+
+    // MODAL DIALOG HANDLERS
+    function openTicketModal(ticketId) {
+      // Find ticket across data
+      for (const tKey in TEAMS) {
+        for (const agent of TEAMS[tKey].agents) {
+          const match = agent.tickets.find(t => t.id === ticketId);
+          if (match) {
+            openTicketModalDirect(match.id, match.title, match.priority, TEAMS[tKey].name, agent.name, match.sla, match.desc, match.type);
+            return;
+          }
+        }
+      }
+      // Fallback
+      openTicketModalDirect(ticketId, "Ticket Detail", "P1", "Retail Ops", "Reza Pratama", "15m", "Investigation in progress.", "Incident");
+    }
+
+    function openTicketModalDirect(id, title, priority, team, assignee, sla, desc, type) {
+      document.getElementById("m-id").textContent = id;
+      document.getElementById("m-title").textContent = title;
+      document.getElementById("m-priority").textContent = priority;
+      document.getElementById("m-priority").className = "px-2 py-0.5 rounded text-[11px] font-mono font-bold " + (priority === "P1" ? "bg-critical text-white" : "bg-warning-bg text-amber-300");
+      document.getElementById("m-team").textContent = team;
+      document.getElementById("m-assignee").textContent = assignee;
+      document.getElementById("m-sla").textContent = sla;
+      document.getElementById("m-desc").textContent = desc || "Tidak ada rincian log tambahan.";
+      document.getElementById("m-type").textContent = type || "Incident";
+
+      document.getElementById("ticket-modal").classList.remove("hidden");
+    }
+
+    function closeTicketModal() {
+      document.getElementById("ticket-modal").classList.add("hidden");
+    }
+
+    function handleAction(msg) {
+      closeTicketModal();
+      showToast(msg);
+    }
+
+    function showToast(text) {
+      const toast = document.getElementById("toast");
+      const toastText = document.getElementById("toast-text");
+      toastText.textContent = text;
+      toast.classList.remove("translate-y-20", "opacity-0");
+      setTimeout(() => {
+        toast.classList.add("translate-y-20", "opacity-0");
+      }, 3000);
+    }
+
+    function toggleQuickFilter(type) {
+      showToast("Filter aktif: P1 Critical Only");
+    }
+  </script>
+</body>
+</html>
