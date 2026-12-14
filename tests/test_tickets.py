@@ -23,7 +23,8 @@ def db(monkeypatch):
     session.close()
 
 
-def ticket_obj(ref, kind, agent="EXT A", status="assigned", assignment="2026-11-05", ttr="2026-12-01"):
+def ticket_obj(ref, kind, agent="EXT A", status="assigned", assignment="2026-11-05", ttr="2026-12-01",
+               problem=None):
     fields = {
         "ref": ref, "title": f"Title {ref}", "org_name": "Org", "caller_id_friendlyname": "Caller Name",
         "agent_id_friendlyname": agent,
@@ -31,6 +32,7 @@ def ticket_obj(ref, kind, agent="EXT A", status="assigned", assignment="2026-11-
         "end_date": "2026-11-12 00:00:00", "resolution_date": "2026-11-11 00:00:00",
         "ttr_escalation_deadline": f"{ttr} 00:00:00", "priority": "2", "status": status,
         "solution": "Resolved as requested", "sla_ttr_passed": "no", "description": "<p>Desc</p>",
+        "parent_problem_id": "77" if problem else "0", "parent_problem_id_friendlyname": problem or "",
         "public_log": {"entries": [
             {"date": "2026-11-06 09:00:00", "user_login": "EXT A", "message": "<p>Public update</p>"},
             {"date": "2026-11-07 10:00:00", "user_login": "EXT A", "message": "<p>Public follow up</p>"}]},
@@ -62,7 +64,7 @@ def test_sync_snapshot_keeps_routine_sync_limited_to_active_subordinates(db, mon
     monkeypatch.setattr(tickets, "load_staff_map", lambda: STAFF)
 
     rows = [
-        ticket_obj("I-1", "Incident"),
+        ticket_obj("I-1", "Incident", problem="P-000077"),
         ticket_obj("R-1", "Request", ttr="2026-11-02"),
         ticket_obj("I-2", "Incident", agent="EXT Z"),        # bukan staff -> diabaikan
         ticket_obj("R-2", "Request", status="resolved"),     # histori diambil terpisah saat ekspor
@@ -82,11 +84,21 @@ def test_sync_snapshot_keeps_routine_sync_limited_to_active_subordinates(db, mon
     assert stored["I-1"].solution == "Resolved as requested"
     assert "Public follow up" in stored["I-1"].public_log and "Private note" in stored["I-1"].private_log
     assert stored["R-1"].sla_ttr_passed is False
+    assert stored["I-1"].problem_ref == "P-000077" and stored["R-1"].problem_ref is None
+    assert "parent_problem_id_friendlyname" in tickets.INCIDENT_FIELDS
+    assert "parent_problem_id_friendlyname" in tickets.REQUEST_FIELDS
     assert db.get(models.SyncMeta, "tickets") is not None
 
     # Sync berikutnya mengganti snapshot (mirror), bukan menambah.
     assert tickets.sync_snapshot(db, make_client([ticket_obj("I-9", "Incident")])) == 1
     assert [r.ref for r in db.query(tickets.TicketSnapshot)] == ["I-9"]
+
+
+def test_problem_ref_ignores_empty_parent():
+    assert tickets._problem_ref({"parent_problem_id": "0", "parent_problem_id_friendlyname": ""}) is None
+    assert tickets._problem_ref({}) is None
+    assert tickets._problem_ref({"parent_problem_id": "12", "parent_problem_id_friendlyname": " P-12 "}) == "P-12"
+    assert tickets._problem_ref({"parent_problem_id": 12, "parent_problem_id_friendlyname": None}) is None
 
 
 def test_dump_log_raw_html_becomes_single_entry():
@@ -169,7 +181,7 @@ def test_monitoring_reads_latest_snapshot(db, monkeypatch):
             ref="I-1", type="Incident", title="Jaringan", agent="EXT A", team="RMS",
             status="assigned", priority="2", organization="Org",
             assignment_date=date(2026, 11, 5), ttr_deadline=date(2026, 11, 6),
-            sla_ttr_passed=True, synced_at=synced),
+            sla_ttr_passed=True, problem_ref="P-000077", synced_at=synced),
         models.TicketSnapshot(
             ref="R-1", type="Request", title="Akses", agent="EXT A", team="RMS",
             status="pending", priority="3", assignment_date=date(2026, 11, 10),
@@ -187,6 +199,7 @@ def test_monitoring_reads_latest_snapshot(db, monkeypatch):
     assert out["synced_at"].startswith("2026-11-20T09:00")
     assert [t["ref"] for t in out["tickets"]] == ["I-1", "R-1"]  # delay terbesar dulu
     assert out["tickets"][0]["delay_time"] == (date.today() - date(2026, 11, 5)).days
+    assert [t["problem_ref"] for t in out["tickets"]] == ["P-000077", ""]
     rms = next(t for t in out["teams"] if t["team"] == "RMS")
     assert rms["total"] == 2 and rms["agent_count"] == 1
     assert any(a["agent"] == "EXT B" and a["team"] == "SA" and a["total"] == 0 for a in out["agents"])

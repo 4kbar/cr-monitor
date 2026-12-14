@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Performance Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f5fbf'/%3E%3Crect x='11' y='36' width='9' height='17' rx='2' fill='%23fff'/%3E%3Crect x='24' y='26' width='9' height='27' rx='2' fill='%23fff'/%3E%3Crect x='37' y='31' width='9' height='22' rx='2' fill='%23fff' opacity='.75'/%3E%3Ccircle cx='47' cy='17' r='11' fill='%232f9e63' stroke='%231f5fbf' stroke-width='3'/%3E%3Cpath d='M41.5 17.5l4 4 7-8' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#1f5fbf">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.14.1/cdn.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -287,7 +289,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
         <section class="panel">
           <h2>Incident <span class="badge" x-text="irmRows('Incident').length"></span></h2>
           <div class="irm-table-wrap"><table class="irm-table">
-            <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th><th>SLA TTR</th></tr></thead>
+            <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th><th>SLA TTR</th><th>Problem</th></tr></thead>
             <tbody>
               <template x-for="t in irmPageRows('Incident')" :key="t.ref"><tr>
                 <td><button type="button" class="irm-ref" @click="openTicket(t.ref, 3)" :aria-label="'Lihat detail tiket ' + t.ref" x-text="t.ref"></button><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
@@ -298,8 +300,9 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
                 <td style="white-space:nowrap" x-text="t.delay_time===null ? '—' : t.delay_time + ' hari'"></td>
                 <td><span class="badge" :class="t.status.toLowerCase()==='pending' ? 'pending' : ''" x-text="t.status || '—'"></span></td>
                 <td><span class="badge" :class="t.sla_ttr_passed ? 'red' : ''" x-text="t.sla_ttr_passed === null ? 'Tidak tersedia' : (t.sla_ttr_passed ? 'Terlewati' : 'Tidak terlewati')"></span></td>
+                <td style="white-space:nowrap"><button type="button" class="irm-ref" x-show="t.problem_ref" @click="openProblem({ ref: t.problem_ref })" :aria-label="'Lihat detail problem ' + t.problem_ref" x-text="t.problem_ref"></button><span class="meta" x-show="!t.problem_ref">—</span></td>
               </tr></template>
-              <tr x-show="irmRows('Incident').length===0"><td colspan="8" class="irm-empty">Tidak ada Incident untuk ditampilkan.</td></tr>
+              <tr x-show="irmRows('Incident').length===0"><td colspan="9" class="irm-empty">Tidak ada Incident untuk ditampilkan.</td></tr>
             </tbody>
           </table></div>
           <div class="row irm-pagination" x-show="irmPages('Incident')>1">
@@ -311,7 +314,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
         <section class="panel">
           <h2>Request <span class="badge" x-text="irmRows('Request').length"></span></h2>
           <div class="irm-table-wrap"><table class="irm-table">
-            <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th></tr></thead>
+            <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th><th>Problem</th></tr></thead>
             <tbody>
               <template x-for="t in irmPageRows('Request')" :key="t.ref"><tr>
                 <td><button type="button" class="irm-ref" @click="openTicket(t.ref, 3)" :aria-label="'Lihat detail tiket ' + t.ref" x-text="t.ref"></button><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
@@ -321,8 +324,9 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
                 <td x-text="t.priority || '—'"></td>
                 <td style="white-space:nowrap" x-text="t.delay_time===null ? '—' : t.delay_time + ' hari'"></td>
                 <td><span class="badge" :class="t.status.toLowerCase()==='pending' ? 'pending' : ''" x-text="t.status || '—'"></span></td>
+                <td style="white-space:nowrap"><button type="button" class="irm-ref" x-show="t.problem_ref" @click="openProblem({ ref: t.problem_ref })" :aria-label="'Lihat detail problem ' + t.problem_ref" x-text="t.problem_ref"></button><span class="meta" x-show="!t.problem_ref">—</span></td>
               </tr></template>
-              <tr x-show="irmRows('Request').length===0"><td colspan="7" class="irm-empty">Tidak ada Request untuk ditampilkan.</td></tr>
+              <tr x-show="irmRows('Request').length===0"><td colspan="8" class="irm-empty">Tidak ada Request untuk ditampilkan.</td></tr>
             </tbody>
           </table></div>
           <div class="row irm-pagination" x-show="irmPages('Request')>1">

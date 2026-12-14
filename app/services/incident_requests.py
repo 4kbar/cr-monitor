@@ -56,6 +56,7 @@ def monitoring_data(db: Session) -> dict:
             "ttr_deadline": row.ttr_deadline.isoformat() if row.ttr_deadline else "",
             "priority": row.priority or "",
             "sla_ttr_passed": row.sla_ttr_passed,
+            "problem_ref": row.problem_ref or "",
         })
     tickets.sort(key=lambda t: (t["delay_time"] is not None, t["delay_time"] or -1, t["ref"]), reverse=True)
     agents = sorted(agent_workload.values(), key=lambda a: (a["team"].lower(), a["agent"].lower()))

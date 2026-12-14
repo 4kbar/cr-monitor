@@ -104,6 +104,7 @@ class TicketSnapshot(Base):
     resolution_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     ttr_deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
     sla_ttr_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    problem_ref: Mapped[str | None] = mapped_column(String(50), nullable=True)  # parent Problem iTop
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     solution: Mapped[str | None] = mapped_column(Text, nullable=True)
     public_log: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON entries iTop

@@ -20,7 +20,7 @@ Buka http://localhost:8000 (dari HP: http://<IP-laptop>:8000 di jaringan yang sa
 3. Samakan `ITOP_CLASS` dan `ITOP_FIELD_MAP` dengan nama field yang tampil di langkah 2.
 4. Restart aplikasi; tombol **Sync dari iTop** muncul di header. Hasil sync memakai aturan merge yang sama dengan upload Excel.
 
-Problem Open/Resolved/Closed juga disimpan sebagai snapshot saat tombol sync dipakai. Detail Problem dibaca dari snapshot tersebut. Export Excel memakai template `data/templates/problem_list_template.xlsx`; kolom Product mengikuti mapping Team pada workbook subordinate.
+Problem Open/Resolved/Closed juga disimpan sebagai snapshot saat tombol sync dipakai. Tabel Incident dan Request di halaman Incident & Request Monitoring menampilkan kolom **Problem** (ref Problem induk dari `parent_problem_id` iTop, "—" bila tidak ada); klik ref untuk membuka detail Problem bila ada di snapshot. Detail Problem dibaca dari snapshot tersebut. Export Excel memakai template `data/templates/problem_list_template.xlsx`; kolom Product mengikuti mapping Team pada workbook subordinate.
 
 Auth aplikasi: pasang dependency di `include_router` pada `app/main.py`.
 

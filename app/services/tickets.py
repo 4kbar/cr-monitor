@@ -16,6 +16,7 @@ COMMON_FIELDS = [
     "ref", "title", "org_name", "caller_id_friendlyname", "agent_id_friendlyname",
     "start_date", "assignment_date", "end_date", "resolution_date",
     "ttr_escalation_deadline", "priority", "status", "solution", "sla_ttr_passed",
+    "parent_problem_id", "parent_problem_id_friendlyname",
     "description", "public_log", "private_log",
 ]
 INCIDENT_FIELDS = COMMON_FIELDS
@@ -64,6 +65,13 @@ def _logs(value: str | None) -> list[dict]:
     return rows
 
 
+def _problem_ref(row: dict) -> str | None:
+    """Ref Problem induk; iTop mengisi parent_problem_id=0 bila tiket tidak punya Problem."""
+    if str(row.get("parent_problem_id") or "0").strip() in ("", "0"):
+        return None
+    return (row.get("parent_problem_id_friendlyname") or "").strip() or None
+
+
 def _delay_days(assignment: object, synced_at: datetime) -> int | None:
     start = _to_date(assignment)
     return (synced_at.date() - start).days if start else None
@@ -86,6 +94,7 @@ def _snapshot(kind: str, row: dict, team: str | None, now: datetime) -> TicketSn
         resolution_date=_to_date(row.get("resolution_date")),
         ttr_deadline=_to_date(row.get("ttr_escalation_deadline")),
         sla_ttr_passed=_sla(row.get("sla_ttr_passed")),
+        problem_ref=_problem_ref(row),
         description=(row.get("description") or "").strip() or None,
         solution=(row.get("solution") or "").strip() or None,
         public_log=_dump_log(row.get("public_log")),
@@ -163,6 +172,7 @@ def detail(db: Session, ref: str) -> dict:
         "delay_days": _delay_days(row.assignment_date, row.synced_at),
         "ttr_deadline": row.ttr_deadline.isoformat() if row.ttr_deadline else None,
         "sla_ttr_passed": row.sla_ttr_passed,
+        "problem_ref": row.problem_ref,
         "description": row.description,
         "solution": row.solution,
         "public_logs": _logs(row.public_log),
