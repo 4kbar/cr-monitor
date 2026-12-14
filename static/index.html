@@ -160,7 +160,8 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
 .irm-page .irm-table th { text-align:left; color:var(--muted); font-weight:600; border-bottom:2px solid var(--line); padding:5px 6px; }
 .irm-page .irm-table td { border-bottom:1px solid var(--line); padding:5px 6px; vertical-align:top; }
 .irm-page .irm-table tr:last-child td { border-bottom:0; }
-.irm-page .irm-ref { font-family:ui-monospace,monospace; font-weight:700; white-space:nowrap; }
+.irm-page .irm-ref { border:0; padding:0; background:none; color:var(--primary); font-family:ui-monospace,monospace; font-weight:700; text-align:left; white-space:nowrap; cursor:pointer; }
+.irm-page .irm-ref:hover { text-decoration:underline; }
 .problem-modal { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(10,20,32,.55); }
 .problem-dialog { width:min(940px,100%); max-height:90vh; overflow:auto; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:14px; box-shadow:0 16px 50px rgba(0,0,0,.25); font-size:12px; }
 .problem-dialog h2 { margin:0 0 4px; font-size:20px; }
@@ -289,7 +290,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
             <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th><th>SLA TTR</th></tr></thead>
             <tbody>
               <template x-for="t in irmPageRows('Incident')" :key="t.ref"><tr>
-                <td><div class="irm-ref" x-text="t.ref"></div><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
+                <td><button type="button" class="irm-ref" @click="openTicket(t.ref, 3)" :aria-label="'Lihat detail tiket ' + t.ref" x-text="t.ref"></button><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
                 <td><span x-text="t.agent"></span><div class="meta" x-text="t.team"></div></td>
                 <td style="white-space:nowrap" x-text="t.assignment_date || '—'"></td>
                 <td style="white-space:nowrap" x-text="t.ttr_deadline || '—'"></td>
@@ -313,7 +314,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
             <thead><tr><th>Ref / Judul</th><th>Agent / Team</th><th>Assignment date</th><th>TTR deadline</th><th>Priority</th><th>Delay time</th><th>Status</th></tr></thead>
             <tbody>
               <template x-for="t in irmPageRows('Request')" :key="t.ref"><tr>
-                <td><div class="irm-ref" x-text="t.ref"></div><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
+                <td><button type="button" class="irm-ref" @click="openTicket(t.ref, 3)" :aria-label="'Lihat detail tiket ' + t.ref" x-text="t.ref"></button><div class="irm-title" x-text="t.title"></div><div class="meta" x-text="t.organization"></div></td>
                 <td><span x-text="t.agent"></span><div class="meta" x-text="t.team"></div></td>
                 <td style="white-space:nowrap" x-text="t.assignment_date || '—'"></td>
                 <td style="white-space:nowrap" x-text="t.ttr_deadline || '—'"></td>
@@ -489,6 +490,17 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
   <div class="meta" style="margin-bottom:12px">Garis putus-putus menunjukkan hari ini. Bar biru = CR (bagian biru tua = progress); bar kuning = tiket Incident/Request aktif dari assignment sampai hari ini; bar merah = jadwal bentrok; garis merah pada bar tiket = TTR sudah lewat. Klik nomor CR untuk detail work order, klik bar tiket untuk detail tiket. Bila satu agent punya lebih dari 3 tiket, tiket digabung menjadi satu bar berisi jumlah tiket — klik untuk melihat daftarnya.</div>
   <div class="empty" x-show="agentLoading">Memuat daftar workload…</div>
   <div class="empty" x-show="!agentLoading && !agentRows.length">Tidak ada work order atau tiket aktif untuk ditampilkan.</div>
+  <section class="panel" style="margin-bottom:14px">
+    <h2 style="margin:0 0 10px">Ekspor daftar workload</h2>
+    <div class="toolbar" style="margin:0">
+      <label class="meta">Tanggal mulai <input type="date" x-model="workloadExportStart" aria-label="Tanggal mulai ekspor workload" required></label>
+      <label class="meta">Tanggal akhir <input type="date" x-model="workloadExportEnd" aria-label="Tanggal akhir ekspor workload" required></label>
+      <button class="btn primary" @click="downloadAgentWorkloads()" :disabled="workloadExportBusy || !workloadExportValid" x-text="workloadExportBusy ? 'Menyiapkan Excel…' : 'Unduh Excel'"></button>
+    </div>
+    <div class="meta" style="margin-top:8px">Ekspor mencakup semua status Incident, Request, dan Work Order pada rentang tanggal mulai yang dipilih, untuk agent subordinate.</div>
+    <div class="empty" x-show="workloadExportStart && workloadExportEnd && workloadExportStart > workloadExportEnd" style="color:var(--danger)" role="alert">Tanggal mulai tidak boleh melewati tanggal akhir.</div>
+    <div class="empty" x-show="workloadExportError" x-text="workloadExportError" style="color:var(--danger)" role="alert"></div>
+  </section>
   <template x-for="group in agentGroups" :key="group.team">
     <div class="agent-team-group">
     <h2 class="agent-team-heading" x-text="group.team"></h2>
@@ -755,11 +767,11 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
           <div class="row"><span class="badge" x-text="'Start date: ' + (fmt(ticketDetail.data.start_date) || '—')"></span><span class="badge" x-text="'Assignment: ' + (fmt(ticketDetail.data.assignment_date) || '—')"></span><span class="badge" x-text="'Delay: ' + (ticketDetail.data.delay_days == null ? '—' : ticketDetail.data.delay_days + ' hari')"></span></div>
           <h3>Description</h3><div class="problem-description" x-html="sanitizeProblemDescription(ticketDetail.data.description || 'Tidak ada description.')"></div>
           <template x-if="ticketDetail.data.public_logs.length"><div>
-            <h3>Public log</h3>
+            <h3 x-text="'Public log (' + ticketDetail.data.public_logs.length + ' terbaru)'">Public log</h3>
             <div class="log"><template x-for="(g, i) in ticketDetail.data.public_logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
           </div></template>
           <template x-if="ticketDetail.data.private_logs.length"><div>
-            <h3>Private log</h3>
+            <h3 x-text="'Private log (' + ticketDetail.data.private_logs.length + ' terbaru)'">Private log</h3>
             <div class="log"><template x-for="(g, i) in ticketDetail.data.private_logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
           </div></template>
           <div class="meta" x-show="!ticketDetail.data.public_logs.length && !ticketDetail.data.private_logs.length">Tidak ada public/private log.</div>
@@ -889,6 +901,7 @@ function app() {
     detail: null, selPhase: null, drafts: {}, editing: null,
     page: 'dashboard',
     agentWorkloads: [], agentLoading: false, agentFilter: '', agentTeam: '', agentOnlyClashes: false,
+    workloadExportStart: '', workloadExportEnd: '', workloadExportBusy: false, workloadExportError: '',
     auth: 'checking', user: '', loginForm: { username: '', password: '' }, loginError: '', loginBusy: false, started: false,
     tp: { prev: '', cur: '', data: null, loading: false, error: '', q: '', kind: 'all', month: '', sup: '', page: 1, size: 25, saving: false, summary: '', summaryDirty: false, topDetail: '',
       imp: { text: '', auto: '', saved: null, dirty: false, loading: false, error: '', count: 0, month: '' } },
@@ -914,6 +927,7 @@ function app() {
       return this.agentWorkloads.filter(a => (!this.agentOnlyClashes || a.clash_count > 0) && (!this.agentTeam || a.team === this.agentTeam) && (!q || (a.agent + ' ' + (a.team || '') + ' ' + a.crs.map(c => c.ticket + ' ' + (c.description || '') + ' ' + c.work_orders.map(w => w.name).join(' ')).join(' ') + ' ' + (a.tickets || []).map(t => t.ref + ' ' + (t.title || '') + ' ' + t.type).join(' ')).toLowerCase().includes(q)));
     },
     get agentTeams() { return [...new Set(this.agentWorkloads.map(a => a.team).filter(Boolean))].sort((a,b) => a.localeCompare(b)); },
+    get workloadExportValid() { return Boolean(this.workloadExportStart && this.workloadExportEnd && this.workloadExportStart <= this.workloadExportEnd); },
     get agentGroups() {
       const teamOrder = ['BA', 'SA', 'RMS', 'RSIM', 'RDW', 'OBIEE - MFP', 'Surround Apps', 'OFA', 'SME', 'QA Engineer'];
       const groups = new Map();
@@ -1300,6 +1314,33 @@ function app() {
       catch (e) { this.notify(e.message); }
       this.agentLoading = false;
     },
+    async downloadAgentWorkloads() {
+      if (!this.workloadExportValid) return;
+      this.workloadExportBusy = true;
+      this.workloadExportError = '';
+      const query = new URLSearchParams({ start_date: this.workloadExportStart, end_date: this.workloadExportEnd });
+      try {
+        const response = await fetch('/api/agent-workloads/export.xlsx?' + query.toString());
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          if (response.status === 401) this.auth = 'out';
+          throw new Error(body.detail || 'Ekspor gagal (' + response.status + ')');
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = `Workload_Agen_${this.workloadExportStart.replaceAll('-', '')}_${this.workloadExportEnd.replaceAll('-', '')}.xlsx`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      } catch (error) {
+        this.workloadExportError = error.message || 'Ekspor gagal';
+      } finally {
+        this.workloadExportBusy = false;
+      }
+    },
     showClashingAgents() {
       this.agentOnlyClashes = true;
       this.agentTeam = '';
@@ -1309,10 +1350,17 @@ function app() {
     openTicketGroup(agent, row) {
       Object.assign(this.ticketGroup, { open: true, agent, row });
     },
-    async openTicket(ref) {
+    async openTicket(ref, logLimit = null) {
       this.ticketGroup.open = false;
       Object.assign(this.ticketDetail, { open: true, data: null, loading: true, error: '' });
-      try { this.ticketDetail.data = await this.api('/api/active-tickets/' + encodeURIComponent(ref)); }
+      try {
+        const data = await this.api('/api/active-tickets/' + encodeURIComponent(ref));
+        if (Number.isInteger(logLimit) && logLimit > 0) {
+          data.public_logs = data.public_logs.slice(0, logLimit);
+          data.private_logs = data.private_logs.slice(0, logLimit);
+        }
+        this.ticketDetail.data = data;
+      }
       catch (e) { this.ticketDetail.error = e.message; }
       this.ticketDetail.loading = false;
     },

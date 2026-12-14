@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
@@ -25,10 +25,12 @@ def db(monkeypatch):
 
 def ticket_obj(ref, kind, agent="EXT A", status="assigned", assignment="2026-11-05", ttr="2026-12-01"):
     fields = {
-        "ref": ref, "title": f"Title {ref}", "org_name": "Org", "agent_id_friendlyname": agent,
+        "ref": ref, "title": f"Title {ref}", "org_name": "Org", "caller_id_friendlyname": "Caller Name",
+        "agent_id_friendlyname": agent,
         "start_date": "2026-11-01 00:00:00", "assignment_date": f"{assignment} 00:00:00",
+        "end_date": "2026-11-12 00:00:00", "resolution_date": "2026-11-11 00:00:00",
         "ttr_escalation_deadline": f"{ttr} 00:00:00", "priority": "2", "status": status,
-        "description": "<p>Desc</p>",
+        "solution": "Resolved as requested", "sla_ttr_passed": "no", "description": "<p>Desc</p>",
         "public_log": {"entries": [
             {"date": "2026-11-06 09:00:00", "user_login": "EXT A", "message": "<p>Public update</p>"},
             {"date": "2026-11-07 10:00:00", "user_login": "EXT A", "message": "<p>Public follow up</p>"}]},
@@ -41,17 +43,19 @@ def ticket_obj(ref, kind, agent="EXT A", status="assigned", assignment="2026-11-
     return {"key": f"{klass}::{ref}", "fields": fields}
 
 
-def make_client(rows):
+def make_client(rows, queries=None):
     def handler(request: httpx.Request) -> httpx.Response:
         form = dict(x.split("=", 1) for x in request.content.decode().split("&"))
         payload = json.loads(httpx.QueryParams("a=" + form["json_data"])["a"])
+        if queries is not None:
+            queries.append(payload["key"])
         klass = payload["class"]
         picked = [r for r in rows if r["key"].startswith(klass + "::")]
         return httpx.Response(200, json={"code": 0, "objects": {r["key"]: r for r in picked}})
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_sync_snapshot_maps_filters_and_replaces(db, monkeypatch):
+def test_sync_snapshot_keeps_routine_sync_limited_to_active_subordinates(db, monkeypatch):
     monkeypatch.setenv("ITOP_URL", "https://itop.test")
     monkeypatch.setenv("ITOP_USER", "u")
     monkeypatch.setenv("ITOP_PASSWORD", "p")
@@ -61,16 +65,23 @@ def test_sync_snapshot_maps_filters_and_replaces(db, monkeypatch):
         ticket_obj("I-1", "Incident"),
         ticket_obj("R-1", "Request", ttr="2026-11-02"),
         ticket_obj("I-2", "Incident", agent="EXT Z"),        # bukan staff -> diabaikan
-        ticket_obj("R-2", "Request", status="resolved"),     # tidak aktif -> diabaikan
+        ticket_obj("R-2", "Request", status="resolved"),     # histori diambil terpisah saat ekspor
     ]
-    assert tickets.sync_snapshot(db, make_client(rows)) == 2
+    queries = []
+    assert tickets.sync_snapshot(db, make_client(rows, queries)) == 2
+    assert len(queries) == 2
+    assert all("status IN ('assigned', 'pending')" in oql for oql in queries)
     stored = {r.ref: r for r in db.query(tickets.TicketSnapshot)}
     assert set(stored) == {"I-1", "R-1"}
     assert stored["I-1"].type == "Incident" and stored["I-1"].team == "RMS"
     assert stored["I-1"].assignment_date == date(2026, 11, 5)
     assert stored["I-1"].sla_ttr_passed is True
+    assert stored["I-1"].caller == "Caller Name"
+    assert stored["I-1"].end_date == date(2026, 11, 12)
+    assert stored["I-1"].resolution_date == date(2026, 11, 11)
+    assert stored["I-1"].solution == "Resolved as requested"
     assert "Public follow up" in stored["I-1"].public_log and "Private note" in stored["I-1"].private_log
-    assert stored["R-1"].sla_ttr_passed is None
+    assert stored["R-1"].sla_ttr_passed is False
     assert db.get(models.SyncMeta, "tickets") is not None
 
     # Sync berikutnya mengganti snapshot (mirror), bukan menambah.
@@ -119,7 +130,10 @@ def test_agent_workloads_tickets_clash_and_ttr(db):
         models.TicketSnapshot(
             ref="R-1", type="Request", title="Akses aplikasi", agent="EXT A", team="RMS",
             status="pending", priority="3", assignment_date=date(2026, 11, 8),
-            ttr_deadline=date(2026, 12, 1), synced_at=datetime.now()),
+            ttr_deadline=date.today() + timedelta(days=30), synced_at=datetime.now()),
+        models.TicketSnapshot(
+            ref="I-CLOSED", type="Incident", title="Selesai", agent="EXT A", team="RMS",
+            status="resolved", start_date=date(2026, 11, 4), synced_at=datetime.now()),
         models.TicketSnapshot(  # agent tanpa WO open tetap tampil
             ref="I-2", type="Incident", title="Printer", agent="EXT B", team="SA",
             status="assigned", assignment_date=date(2026, 11, 3),
@@ -133,6 +147,7 @@ def test_agent_workloads_tickets_clash_and_ttr(db):
     assert a["open_count"] == 1 and len(a["crs"]) == 1 and len(a["tickets"]) == 2
     assert a["ticket_counts"] == {"incident": 1, "request": 1}
     by_ref = {t["ref"]: t for t in a["tickets"]}
+    assert set(by_ref) == {"I-1", "R-1"}  # snapshot all status, Gantt tetap tiket aktif saja
     assert by_ref["I-1"]["gantt_start"] == "2026-11-05" and by_ref["I-1"]["gantt_end"] == today
     assert by_ref["I-1"]["delay_days"] == (date.today() - date(2026, 11, 5)).days
     assert by_ref["I-1"]["clash"] is True and a["crs"][0]["clash"] is True   # CR vs tiket

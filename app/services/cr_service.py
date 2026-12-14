@@ -22,6 +22,8 @@ from app.schemas import (
 )
 from app.services.phases import PARALLEL, PHASE_LABELS, PHASE_ORDER, PIR
 
+ACTIVE_TICKET_STATUSES = {"assigned", "pending"}
+
 
 class WorkOrderNotFound(Exception):
     pass
@@ -266,7 +268,7 @@ def agent_workloads(db: Session) -> list[dict]:
 
     tickets_by_agent: dict[str, list[TicketSnapshot]] = defaultdict(list)
     for ticket in db.scalars(select(TicketSnapshot)):
-        if (ticket.agent or "").strip():
+        if (ticket.agent or "").strip() and (ticket.status or "").strip().lower() in ACTIVE_TICKET_STATUSES:
             tickets_by_agent[ticket.agent].append(ticket)
 
     today = date.today()

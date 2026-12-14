@@ -13,11 +13,12 @@ from app.services.sources import ItopSource, SourceError, _to_date
 
 ACTIVE_STATUSES = ("assigned", "pending")
 COMMON_FIELDS = [
-    "ref", "title", "org_name", "agent_id_friendlyname", "start_date",
-    "assignment_date", "ttr_escalation_deadline", "priority", "status", "description",
-    "public_log", "private_log",
+    "ref", "title", "org_name", "caller_id_friendlyname", "agent_id_friendlyname",
+    "start_date", "assignment_date", "end_date", "resolution_date",
+    "ttr_escalation_deadline", "priority", "status", "solution", "sla_ttr_passed",
+    "description", "public_log", "private_log",
 ]
-INCIDENT_FIELDS = [*COMMON_FIELDS, "sla_ttr_passed"]
+INCIDENT_FIELDS = COMMON_FIELDS
 REQUEST_FIELDS = COMMON_FIELDS
 
 
@@ -74,15 +75,19 @@ def _snapshot(kind: str, row: dict, team: str | None, now: datetime) -> TicketSn
         type=kind,
         title=(row.get("title") or "").strip(),
         organization=(row.get("org_name") or "").strip() or None,
+        caller=(row.get("caller_id_friendlyname") or "").strip() or None,
         agent=(row.get("agent_id_friendlyname") or "").strip(),
         team=team,
         status=(row.get("status") or "").strip(),
         priority=(row.get("priority") or "").strip() or None,
         start_date=_to_date(row.get("start_date")),
         assignment_date=_to_date(row.get("assignment_date")),
+        end_date=_to_date(row.get("end_date")),
+        resolution_date=_to_date(row.get("resolution_date")),
         ttr_deadline=_to_date(row.get("ttr_escalation_deadline")),
         sla_ttr_passed=_sla(row.get("sla_ttr_passed")),
         description=(row.get("description") or "").strip() or None,
+        solution=(row.get("solution") or "").strip() or None,
         public_log=_dump_log(row.get("public_log")),
         private_log=_dump_log(row.get("private_log")),
         synced_at=now,
@@ -106,11 +111,11 @@ def sync_snapshot(db: Session, client: httpx.Client | None = None) -> int:
     rows: list[tuple[str, dict]] = []
     try:
         source = ItopSource(cfg)
-        statuses = ", ".join(repr(s) for s in ACTIVE_STATUSES)
         for kind, klass, fields in (
             ("Incident", "Incident", INCIDENT_FIELDS),
             ("Request", "UserRequest", REQUEST_FIELDS),
         ):
+            statuses = ", ".join(repr(status) for status in ACTIVE_STATUSES)
             oql = f"SELECT {klass} WHERE status IN ({statuses})"
             rows += [(kind, row) for row in source._query(client, oql, fields, cls=klass)]
     except SourceError as exc:
@@ -146,16 +151,20 @@ def detail(db: Session, ref: str) -> dict:
         "type": row.type,
         "title": row.title,
         "organization": row.organization,
+        "caller": row.caller,
         "agent": row.agent,
         "team": row.team,
         "status": row.status,
         "priority": row.priority,
         "start_date": row.start_date.isoformat() if row.start_date else None,
         "assignment_date": row.assignment_date.isoformat() if row.assignment_date else None,
+        "end_date": row.end_date.isoformat() if row.end_date else None,
+        "resolution_date": row.resolution_date.isoformat() if row.resolution_date else None,
         "delay_days": _delay_days(row.assignment_date, row.synced_at),
         "ttr_deadline": row.ttr_deadline.isoformat() if row.ttr_deadline else None,
         "sla_ttr_passed": row.sla_ttr_passed,
         "description": row.description,
+        "solution": row.solution,
         "public_logs": _logs(row.public_log),
         "private_logs": _logs(row.private_log),
         "synced_at": row.synced_at.isoformat(timespec="seconds"),

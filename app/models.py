@@ -93,15 +93,19 @@ class TicketSnapshot(Base):
     type: Mapped[str] = mapped_column(String(20), index=True)  # Incident | Request
     title: Mapped[str] = mapped_column(String(500))
     organization: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    caller: Mapped[str | None] = mapped_column(String(200), nullable=True)
     agent: Mapped[str] = mapped_column(String(200), index=True)
     team: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(30))
     priority: Mapped[str | None] = mapped_column(String(30), nullable=True)
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     assignment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    resolution_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     ttr_deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
     sla_ttr_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    solution: Mapped[str | None] = mapped_column(Text, nullable=True)
     public_log: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON entries iTop
     private_log: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON entries iTop
     synced_at: Mapped[datetime] = mapped_column(DateTime)

@@ -20,6 +20,7 @@ from app.schemas import (
 from app.config import ItopConfig
 from app.services import cr_service, improvements, incidents, incident_requests, problems, tickets
 from app.services.exporter import build_workbook, load_staff_map, load_staff_users
+from app.services import agent_workload_export
 from app.services.importer import merge_records
 from app.services.sources import ExcelSource, ItopSource, SourceError, SourceUnavailable
 
@@ -42,6 +43,24 @@ def get_agent_workloads(db: Session = Depends(get_db)) -> list[dict]:
         for workload in cr_service.agent_workloads(db)
         if (workload.get("agent") or "").strip().lower() in allowed_agents
     ]
+
+
+@router.get("/agent-workloads/export.xlsx", responses={400: {"model": ErrorResponse}})
+def export_agent_workloads(
+    start_date: date, end_date: date, db: Session = Depends(get_db)
+) -> Response:
+    try:
+        content = agent_workload_export.build_workload_export(db, start_date, end_date)
+    except agent_workload_export.WorkloadExportError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except agent_workload_export.WorkloadExportUnavailable as exc:
+        raise HTTPException(502, str(exc)) from exc
+    filename = f"Workload_Agen_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/crs", response_model=list[CRSummary])
