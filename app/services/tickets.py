@@ -21,6 +21,23 @@ COMMON_FIELDS = [
 ]
 INCIDENT_FIELDS = COMMON_FIELDS
 REQUEST_FIELDS = COMMON_FIELDS
+# Field tambahan untuk popup detail ala iTop. Diminta terpisah dari field inti supaya
+# sync tetap jalan (tanpa field ini) bila instance iTop tidak mengenal salah satunya.
+EXTRA_COMMON = [
+    "origin", "impact", "urgency", "team_id_friendlyname", "service_id_friendlyname",
+    "servicesubcategory_id_friendlyname", "last_update", "sla_tto_passed", "sla_tto_over",
+    "parent_incident_id_friendlyname", "parent_change_id_friendlyname",
+]
+EXTRA_FIELDS = {
+    "Incident": EXTRA_COMMON,
+    "UserRequest": EXTRA_COMMON + [
+        "request_type", "approver_id_friendlyname", "parent_request_id_friendlyname",
+    ],
+}
+IMPACT = {"1": "A department", "2": "A service", "3": "A person"}
+URGENCY = {"1": "critical", "2": "high", "3": "medium", "4": "low"}
+PRIORITY = {"1": "critical", "2": "high", "3": "medium", "4": "low"}
+REQUEST_TYPE = {"service_request": "Service request", "incident": "Incident"}
 
 
 class TicketSyncError(Exception):
@@ -72,6 +89,55 @@ def _problem_ref(row: dict) -> str | None:
     return (row.get("parent_problem_id_friendlyname") or "").strip() or None
 
 
+def _text(row: dict, key: str) -> str:
+    return str(row.get(key) or "").strip()
+
+
+def _ref(row: dict, key: str) -> str:
+    """Friendlyname relasi; kosong bila iTop mengisi id 0 (tidak ada relasi)."""
+    value = _text(row, key)
+    return "" if value in ("0", "undefined") else value
+
+
+def _seconds(value: object) -> str:
+    try:
+        total = int(float(str(value or 0)))
+    except ValueError:
+        return str(value or "")
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    parts = [f"{hours}h"] if hours else []
+    parts += [f"{minutes}min"] if minutes else []
+    return " ".join(parts) or f"{seconds}s"
+
+
+def _extra(row: dict) -> str:
+    """Field popup ala iTop (Qualification, Contacts, Dates, Relations, SLA) sebagai JSON."""
+    impact, urgency = _text(row, "impact"), _text(row, "urgency")
+    request_type = _text(row, "request_type")
+    sla_tto = _sla(row.get("sla_tto_passed"))
+    data = {
+        "origin": _text(row, "origin"),
+        "request_type": REQUEST_TYPE.get(request_type, request_type.replace("_", " ").capitalize()),
+        "impact": IMPACT.get(impact, impact),
+        "urgency": URGENCY.get(urgency, urgency),
+        "itop_team": _text(row, "team_id_friendlyname"),
+        "approver": _ref(row, "approver_id_friendlyname"),
+        "service": _text(row, "service_id_friendlyname"),
+        "service_subcategory": _text(row, "servicesubcategory_id_friendlyname"),
+        "start_datetime": _text(row, "start_date"),
+        "last_update": _text(row, "last_update"),
+        "assignment_datetime": _text(row, "assignment_date"),
+        "ttr_datetime": _text(row, "ttr_escalation_deadline"),
+        "parent_request": _ref(row, "parent_request_id_friendlyname"),
+        "parent_incident": _ref(row, "parent_incident_id_friendlyname"),
+        "parent_change": _ref(row, "parent_change_id_friendlyname"),
+        "sla_tto_passed": None if sla_tto is None else ("yes" if sla_tto else "no"),
+        "sla_tto_over": _seconds(row["sla_tto_over"]) if row.get("sla_tto_over") is not None else "",
+    }
+    return json.dumps(data, ensure_ascii=False)
+
+
 def _delay_days(assignment: object, synced_at: datetime) -> int | None:
     start = _to_date(assignment)
     return (synced_at.date() - start).days if start else None
@@ -99,11 +165,14 @@ def _snapshot(kind: str, row: dict, team: str | None, now: datetime) -> TicketSn
         solution=(row.get("solution") or "").strip() or None,
         public_log=_dump_log(row.get("public_log")),
         private_log=_dump_log(row.get("private_log")),
+        extra=_extra(row),
         synced_at=now,
     )
 
 
-def sync_snapshot(db: Session, client: httpx.Client | None = None) -> int:
+def sync_snapshot(
+    db: Session, client: httpx.Client | None = None, warnings: list[str] | None = None
+) -> int:
     """Tarik tiket aktif dari iTop lalu ganti seluruh snapshot (mirror)."""
     try:
         cfg = ItopConfig.from_env()
@@ -126,7 +195,14 @@ def sync_snapshot(db: Session, client: httpx.Client | None = None) -> int:
         ):
             statuses = ", ".join(repr(status) for status in ACTIVE_STATUSES)
             oql = f"SELECT {klass} WHERE status IN ({statuses})"
-            rows += [(kind, row) for row in source._query(client, oql, fields, cls=klass)]
+            try:
+                found = source._query(client, oql, fields + EXTRA_FIELDS[klass], cls=klass)
+            except SourceError as exc:
+                # Field popup tidak dikenal iTop: sync tetap jalan dengan field inti saja.
+                found = source._query(client, oql, fields, cls=klass)
+                if warnings is not None:
+                    warnings.append(f"Detail {kind} tanpa field tambahan popup: {exc}")
+            rows += [(kind, row) for row in found]
     except SourceError as exc:
         raise TicketSyncError(str(exc)) from exc
     finally:
@@ -177,5 +253,7 @@ def detail(db: Session, ref: str) -> dict:
         "solution": row.solution,
         "public_logs": _logs(row.public_log),
         "private_logs": _logs(row.private_log),
+        "priority_label": PRIORITY.get(str(row.priority or ""), row.priority or ""),
+        "extra": json.loads(row.extra) if row.extra else {},
         "synced_at": row.synced_at.isoformat(timespec="seconds"),
     }

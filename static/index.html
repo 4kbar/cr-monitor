@@ -174,6 +174,17 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
 .problem-dialog table { width:100%; min-width:0; table-layout:fixed; font-size:11px; }
 .problem-dialog th,.problem-dialog td { padding:4px 5px; overflow-wrap:anywhere; }
 .problem-dialog .problem-table-wrap { overflow-x:hidden !important; }
+.lp-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:10px; margin-top:8px; }
+@media (max-width:720px) { .lp-grid { grid-template-columns:1fr; } }
+.lp-box { border:1px solid var(--line); border-radius:8px; padding:8px 10px 10px; margin-bottom:10px; }
+.lp-box h3 { display:inline-block; margin:0 0 6px; padding:3px 9px; border-radius:5px; background:var(--primary); color:#fff; font-size:12px; }
+.lp-box dl { display:grid; grid-template-columns:minmax(110px,38%) 1fr; gap:4px 10px; margin:0; }
+.lp-box dt { font-weight:700; } .lp-box dd { margin:0; overflow-wrap:anywhere; }
+.td-dialog { width:min(1180px,100%); }
+.lp-modal { z-index:30; }
+.td-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.85fr); gap:10px; margin-top:8px; }
+@media (max-width:980px) { .td-grid { grid-template-columns:1fr; } }
+.td-late { color:var(--danger); font-weight:700; }
 .problem-list-table { width:100%; min-width:0 !important; table-layout:fixed; font-size:11px; }
 .problem-list-table th,.problem-list-table td { padding:4px 5px; overflow-wrap:anywhere; }
 .irm-page .irm-title { font-weight:600; }
@@ -300,7 +311,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
                 <td style="white-space:nowrap" x-text="t.delay_time===null ? '—' : t.delay_time + ' hari'"></td>
                 <td><span class="badge" :class="t.status.toLowerCase()==='pending' ? 'pending' : ''" x-text="t.status || '—'"></span></td>
                 <td><span class="badge" :class="t.sla_ttr_passed ? 'red' : ''" x-text="t.sla_ttr_passed === null ? 'Tidak tersedia' : (t.sla_ttr_passed ? 'Terlewati' : 'Tidak terlewati')"></span></td>
-                <td style="white-space:nowrap"><button type="button" class="irm-ref" x-show="t.problem_ref" @click="openProblem({ ref: t.problem_ref })" :aria-label="'Lihat detail problem ' + t.problem_ref" x-text="t.problem_ref"></button><span class="meta" x-show="!t.problem_ref">—</span></td>
+                <td style="white-space:nowrap"><button type="button" class="irm-ref" x-show="t.problem_ref" @click="openTicketProblem(t.problem_ref)" :aria-label="'Lihat detail problem ' + t.problem_ref" x-text="t.problem_ref"></button><span class="meta" x-show="!t.problem_ref">—</span></td>
               </tr></template>
               <tr x-show="irmRows('Incident').length===0"><td colspan="9" class="irm-empty">Tidak ada Incident untuk ditampilkan.</td></tr>
             </tbody>
@@ -324,7 +335,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
                 <td x-text="t.priority || '—'"></td>
                 <td style="white-space:nowrap" x-text="t.delay_time===null ? '—' : t.delay_time + ' hari'"></td>
                 <td><span class="badge" :class="t.status.toLowerCase()==='pending' ? 'pending' : ''" x-text="t.status || '—'"></span></td>
-                <td style="white-space:nowrap"><button type="button" class="irm-ref" x-show="t.problem_ref" @click="openProblem({ ref: t.problem_ref })" :aria-label="'Lihat detail problem ' + t.problem_ref" x-text="t.problem_ref"></button><span class="meta" x-show="!t.problem_ref">—</span></td>
+                <td style="white-space:nowrap"><button type="button" class="irm-ref" x-show="t.problem_ref" @click="openTicketProblem(t.problem_ref)" :aria-label="'Lihat detail problem ' + t.problem_ref" x-text="t.problem_ref"></button><span class="meta" x-show="!t.problem_ref">—</span></td>
               </tr></template>
               <tr x-show="irmRows('Request').length===0"><td colspan="8" class="irm-empty">Tidak ada Request untuk ditampilkan.</td></tr>
             </tbody>
@@ -755,30 +766,138 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
   </div>
 </template>
 
-<template x-if="ticketDetail.open">
-  <div class="problem-modal" @click.self="ticketDetail.open=false">
-    <section class="problem-dialog" role="dialog" aria-modal="true" :aria-label="'Tiket ' + (ticketDetail.data?.ref || '')">
+<template x-if="ticketProblem.open">
+  <div class="problem-modal lp-modal" @click.self="ticketProblem.open=false" @keydown.escape.window="ticketProblem.open=false">
+    <section class="problem-dialog" role="dialog" aria-modal="true" :aria-label="'Problem ' + (ticketProblem.data?.ref || '')">
       <div class="row" style="justify-content:space-between;margin:0">
-        <div><h2 x-text="ticketDetail.data?.ref || 'Detail Tiket'"></h2><div class="meta" x-text="ticketDetail.data?.title || ''"></div></div>
+        <div><h2 x-text="ticketProblem.data?.ref || 'Detail Problem'"></h2><div class="meta" x-text="ticketProblem.data?.title || ''"></div></div>
+        <button class="btn" @click="ticketProblem.open=false">Tutup</button>
+      </div>
+      <div class="empty" x-show="ticketProblem.loading">Memuat detail problem…</div>
+      <div class="empty" x-show="ticketProblem.error" x-text="ticketProblem.error"></div>
+      <template x-if="ticketProblem.data">
+        <div class="lp-grid">
+          <div>
+            <section class="lp-box"><h3>General Information</h3><dl>
+              <dt>Ref</dt><dd x-text="ticketProblem.data.ref || '—'"></dd>
+              <dt>Title</dt><dd x-text="ticketProblem.data.title || '—'"></dd>
+              <dt>Organization</dt><dd x-text="ticketProblem.data.organization || '—'"></dd>
+              <dt>Status</dt><dd x-text="ticketProblem.data.status || '—'"></dd>
+              <dt>Priority</dt><dd x-text="ticketProblem.data.priority || '—'"></dd>
+              <dt>Service</dt><dd x-text="ticketProblem.data.service || '—'"></dd>
+              <dt>Service subcategory</dt><dd x-text="ticketProblem.data.service_subcategory || '—'"></dd>
+              <dt>Product</dt><dd x-text="ticketProblem.data.product || '—'"></dd>
+            </dl></section>
+            <section class="lp-box"><h3>More Information</h3><dl>
+              <dt>Impact</dt><dd x-text="ticketProblem.data.impact || '—'"></dd>
+              <dt>Urgency</dt><dd x-text="ticketProblem.data.urgency || '—'"></dd>
+            </dl>
+              <div style="font-weight:700;margin:8px 0 4px">Description</div>
+              <div class="problem-description" x-html="sanitizeProblemDescription(ticketProblem.data.description || 'Tidak ada description.')"></div>
+            </section>
+          </div>
+          <div>
+            <section class="lp-box"><h3>Dates</h3><dl>
+              <dt>Start date</dt><dd x-text="ticketProblem.data.start_date || '—'"></dd>
+              <dt>Last update</dt><dd x-text="ticketProblem.data.last_update || '—'"></dd>
+            </dl></section>
+            <section class="lp-box"><h3>Contacts</h3><dl>
+              <dt>Caller</dt><dd x-text="ticketProblem.data.caller || '—'"></dd>
+            </dl></section>
+            <section class="lp-box"><h3>Relations</h3><dl>
+              <dt>Related Change</dt><dd x-text="ticketProblem.data.related_change || '—'"></dd>
+            </dl></section>
+            <section class="lp-box"><h3>2 Log Terakhir</h3>
+              <div class="log" x-show="ticketProblem.data.logs.length"><template x-for="(g, i) in ticketProblem.data.logs" :key="i"><div>• <b x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></b><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
+              <div class="meta" x-show="!ticketProblem.data.logs.length">Belum ada log.</div>
+            </section>
+            <div class="meta" x-text="'Snapshot sync: ' + fmtTime(ticketProblem.data.synced_at)"></div>
+          </div>
+        </div>
+      </template>
+    </section>
+  </div>
+</template>
+
+<template x-if="ticketDetail.open">
+  <div class="problem-modal" @click.self="ticketDetail.open=false" @keydown.escape.window="if (!ticketProblem.open) ticketDetail.open=false">
+    <section class="problem-dialog td-dialog" role="dialog" aria-modal="true" :aria-label="'Tiket ' + (ticketDetail.data?.ref || '')">
+      <div class="row" style="justify-content:space-between;margin:0">
+        <div><h2 x-text="ticketDetail.data ? (ticketDetail.data.type === 'Request' ? 'User Request: ' : 'Incident: ') + ticketDetail.data.ref : 'Detail Tiket'"></h2></div>
         <button class="btn" @click="ticketDetail.open=false">Tutup</button>
       </div>
       <div class="empty" x-show="ticketDetail.loading">Memuat detail tiket…</div>
       <div class="empty" x-show="ticketDetail.error" x-text="ticketDetail.error"></div>
       <template x-if="ticketDetail.data">
         <div>
-          <div class="row"><span class="badge" x-text="'Tipe: ' + ticketDetail.data.type"></span><span class="badge" x-text="'Status: ' + ticketDetail.data.status"></span><span class="badge" x-text="'Priority: ' + (ticketDetail.data.priority || '—')"></span><span class="badge" :class="ticketDetail.data.ttr_deadline && ticketDetail.data.ttr_deadline < todayKey() && 'red'" x-text="'TTR deadline: ' + (fmt(ticketDetail.data.ttr_deadline) || '—')"></span><span class="badge" x-text="'SLA TTR: ' + (ticketDetail.data.sla_ttr_passed == null ? '—' : (ticketDetail.data.sla_ttr_passed ? 'Passed' : 'Belum'))"></span></div>
-          <div class="row"><span class="badge" x-text="'Agent: ' + (ticketDetail.data.agent || '—')"></span><span class="badge" x-text="'Team: ' + (ticketDetail.data.team || '—')"></span><span class="badge" x-text="'Organization: ' + (ticketDetail.data.organization || '—')"></span></div>
-          <div class="row"><span class="badge" x-text="'Start date: ' + (fmt(ticketDetail.data.start_date) || '—')"></span><span class="badge" x-text="'Assignment: ' + (fmt(ticketDetail.data.assignment_date) || '—')"></span><span class="badge" x-text="'Delay: ' + (ticketDetail.data.delay_days == null ? '—' : ticketDetail.data.delay_days + ' hari')"></span></div>
-          <h3>Description</h3><div class="problem-description" x-html="sanitizeProblemDescription(ticketDetail.data.description || 'Tidak ada description.')"></div>
-          <template x-if="ticketDetail.data.public_logs.length"><div>
-            <h3 x-text="'Public log (' + ticketDetail.data.public_logs.length + ' terbaru)'">Public log</h3>
-            <div class="log"><template x-for="(g, i) in ticketDetail.data.public_logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
-          </div></template>
-          <template x-if="ticketDetail.data.private_logs.length"><div>
-            <h3 x-text="'Private log (' + ticketDetail.data.private_logs.length + ' terbaru)'">Private log</h3>
-            <div class="log"><template x-for="(g, i) in ticketDetail.data.private_logs" :key="i"><div>• <span x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></span><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
-          </div></template>
-          <div class="meta" x-show="!ticketDetail.data.public_logs.length && !ticketDetail.data.private_logs.length">Tidak ada public/private log.</div>
+          <div class="td-grid">
+            <div>
+              <section class="lp-box"><h3>General Information</h3><dl>
+                <dt>Organization</dt><dd x-text="ticketDetail.data.organization || '—'"></dd>
+                <dt>Caller</dt><dd x-text="ticketDetail.data.caller || '—'"></dd>
+                <dt>Status</dt><dd x-text="ticketDetail.data.status ? ticketDetail.data.status.charAt(0).toUpperCase() + ticketDetail.data.status.slice(1) : '—'"></dd>
+                <dt>Origin</dt><dd x-text="ticketDetail.data.extra.origin || '—'"></dd>
+                <dt>Title</dt><dd x-text="ticketDetail.data.title || '—'"></dd>
+              </dl>
+                <dl style="margin-top:4px"><dt>Description</dt><dd></dd></dl>
+                <div class="problem-description" x-html="sanitizeProblemDescription(ticketDetail.data.description || 'Tidak ada description.')"></div>
+              </section>
+              <section class="lp-box"><h3>More Information</h3><dl>
+                <dt>Service</dt><dd x-text="ticketDetail.data.extra.service || '—'"></dd>
+                <dt>Service subcategory</dt><dd x-text="ticketDetail.data.extra.service_subcategory || '—'"></dd>
+              </dl></section>
+            </div>
+            <div>
+              <section class="lp-box"><h3>Qualification</h3><dl>
+                <template x-if="ticketDetail.data.type === 'Request'"><dt>Request Type</dt></template>
+                <template x-if="ticketDetail.data.type === 'Request'"><dd x-text="ticketDetail.data.extra.request_type || '—'"></dd></template>
+                <dt>Impact</dt><dd x-text="ticketDetail.data.extra.impact || '—'"></dd>
+                <dt>Urgency</dt><dd x-text="ticketDetail.data.extra.urgency || '—'"></dd>
+                <dt>Priority</dt><dd x-text="ticketDetail.data.priority_label || '—'"></dd>
+              </dl></section>
+              <section class="lp-box"><h3>Contacts</h3><dl>
+                <dt>Team</dt><dd x-text="ticketDetail.data.extra.itop_team || ticketDetail.data.team || '—'"></dd>
+                <dt>Agent</dt><dd x-text="ticketDetail.data.agent || '—'"></dd>
+                <template x-if="ticketDetail.data.type === 'Request'"><dt>Approver</dt></template>
+                <template x-if="ticketDetail.data.type === 'Request'"><dd x-text="ticketDetail.data.extra.approver || '—'"></dd></template>
+              </dl></section>
+              <section class="lp-box"><h3>Dates</h3><dl>
+                <dt>Start date</dt><dd x-text="ticketDetail.data.extra.start_datetime || fmt(ticketDetail.data.start_date) || '—'"></dd>
+                <dt>Last update</dt><dd x-text="ticketDetail.data.extra.last_update || '—'"></dd>
+                <dt>Assignment date</dt><dd x-text="ticketDetail.data.extra.assignment_datetime || fmt(ticketDetail.data.assignment_date) || '—'"></dd>
+                <dt>TTR Deadline</dt><dd :class="ticketDetail.data.ttr_deadline && ticketDetail.data.ttr_deadline < todayKey() && 'td-late'" x-text="ticketDetail.data.extra.ttr_datetime || fmt(ticketDetail.data.ttr_deadline) || '—'"></dd>
+                <dt>Delay</dt><dd x-text="ticketDetail.data.delay_days == null ? '—' : ticketDetail.data.delay_days + ' hari sejak assignment'"></dd>
+              </dl></section>
+            </div>
+            <div>
+              <section class="lp-box"><h3>Relations</h3><dl>
+                <template x-if="ticketDetail.data.type === 'Request'"><dt>Parent request</dt></template>
+                <template x-if="ticketDetail.data.type === 'Request'"><dd x-text="ticketDetail.data.extra.parent_request || '—'"></dd></template>
+                <dt>Parent incident</dt><dd x-text="ticketDetail.data.extra.parent_incident || '—'"></dd>
+                <dt>Parent problem</dt><dd>
+                  <button class="irm-ref" x-show="ticketDetail.data.problem_ref" @click="openTicketProblem(ticketDetail.data.problem_ref)" x-text="ticketDetail.data.problem_ref"></button>
+                  <span x-show="!ticketDetail.data.problem_ref">—</span></dd>
+                <dt>Parent change</dt><dd x-text="ticketDetail.data.extra.parent_change || '—'"></dd>
+              </dl></section>
+              <section class="lp-box"><h3>Resolution</h3>
+                <div class="problem-description" x-show="ticketDetail.data.solution" x-html="sanitizeProblemDescription(ticketDetail.data.solution || '')"></div>
+                <div class="meta" x-show="!ticketDetail.data.solution">Belum ada solusi.</div>
+              </section>
+              <section class="lp-box"><h3>SLA report</h3><dl>
+                <dt>SLA tto passed</dt><dd x-text="ticketDetail.data.extra.sla_tto_passed || '—'"></dd>
+                <dt>SLA tto over</dt><dd x-text="ticketDetail.data.extra.sla_tto_over || '—'"></dd>
+                <dt>SLA ttr passed</dt><dd x-text="ticketDetail.data.sla_ttr_passed == null ? '—' : (ticketDetail.data.sla_ttr_passed ? 'yes' : 'no')"></dd>
+              </dl></section>
+            </div>
+          </div>
+          <section class="lp-box"><h3 x-text="'Private log (' + ticketDetail.data.private_logs.length + ')'">Private log</h3>
+            <div class="log" x-show="ticketDetail.data.private_logs.length"><template x-for="(g, i) in ticketDetail.data.private_logs" :key="i"><div>• <b x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></b><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
+            <div class="meta" x-show="!ticketDetail.data.private_logs.length">Belum ada log.</div>
+          </section>
+          <section class="lp-box"><h3 x-text="'Public log (' + ticketDetail.data.public_logs.length + ')'">Public log</h3>
+            <div class="log" x-show="ticketDetail.data.public_logs.length"><template x-for="(g, i) in ticketDetail.data.public_logs" :key="i"><div>• <b x-text="g.date ? fmtTime(g.date.replace(' ', 'T')) : ''"></b><span x-text="g.user ? ' — ' + g.user : ''"></span>: <span x-html="sanitizeProblemDescription(g.message)"></span></div></template></div>
+            <div class="meta" x-show="!ticketDetail.data.public_logs.length">Belum ada log.</div>
+          </section>
           <div class="meta" x-text="'Snapshot sync: ' + fmtTime(ticketDetail.data.synced_at)"></div>
         </div>
       </template>
@@ -912,6 +1031,7 @@ function app() {
     irm: { data: null, loading: false, error: '', pages: { Incident: 1, Request: 1 }, selectedTeam: '', filterTeam: '', filterAgent: '', filterStatus: '' },
     problemList: { data: null, loading: false, error: '' },
     problemDetail: { open: false, data: null, loading: false, error: '' },
+    ticketProblem: { open: false, data: null, loading: false, error: '' },
     ticketDetail: { open: false, data: null, loading: false, error: '' },
     ticketGroup: { open: false, agent: null, row: null },
     get tpRows() {
@@ -1290,6 +1410,12 @@ function app() {
       try { this.problemList.data = await this.api('/api/problem-list-open'); }
       catch (e) { this.problemList.data = null; this.problemList.error = e.message; }
       this.problemList.loading = false;
+    },
+    async openTicketProblem(ref) {
+      this.ticketProblem = { open: true, data: null, loading: true, error: '' };
+      try { this.ticketProblem.data = await this.api('/api/ticket-problems/' + encodeURIComponent(ref)); }
+      catch (e) { this.ticketProblem.error = e.message; }
+      this.ticketProblem.loading = false;
     },
     async openProblem(problem) {
       this.problemDetail = { open: true, data: null, loading: false, error: '' };

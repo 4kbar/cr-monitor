@@ -84,6 +84,16 @@ class ProblemSnapshot(Base):
     synced_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class LinkedProblemSnapshot(Base):
+    """Problem induk dari tiket Incident/Request di snapshot tiket, refreshed by iTop sync."""
+
+    __tablename__ = "linked_problem_snapshots"
+
+    ref: Mapped[str] = mapped_column(String(50), primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    synced_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class TicketSnapshot(Base):
     """Snapshot tiket Incident/UserRequest aktif, refreshed by iTop sync."""
 
@@ -109,4 +119,5 @@ class TicketSnapshot(Base):
     solution: Mapped[str | None] = mapped_column(Text, nullable=True)
     public_log: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON entries iTop
     private_log: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON entries iTop
+    extra: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON field popup ala iTop
     synced_at: Mapped[datetime] = mapped_column(DateTime)

@@ -18,7 +18,7 @@ from app.schemas import (
     WorkOrderUpdate,
 )
 from app.config import ItopConfig
-from app.services import cr_service, improvements, incidents, incident_requests, problems, tickets
+from app.services import cr_service, improvements, incidents, incident_requests, linked_problems, problems, tickets
 from app.services.exporter import build_workbook, load_staff_map, load_staff_users
 from app.services import agent_workload_export
 from app.services.importer import merge_records
@@ -154,6 +154,15 @@ def export_problem_list(db: Session = Depends(get_db)) -> Response:
     )
 
 
+@router.get("/ticket-problems/{ref}", responses={404: {"model": ErrorResponse}})
+def get_ticket_problem(ref: str, db: Session = Depends(get_db)) -> dict:
+    """Problem induk sebuah tiket (popup di Incident & Request Monitoring), dari snapshot."""
+    try:
+        return linked_problems.detail(db, ref)
+    except linked_problems.LinkedProblemError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.get("/problem-list-open/{ref}", responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}})
 def get_problem_detail(ref: str, db: Session = Depends(get_db)) -> dict:
     try:
@@ -254,10 +263,14 @@ def sync_itop(db: Session = Depends(get_db)) -> ImportResult:
             # Keep the previous problem snapshot and report a partial sync to the UI.
             result.warnings.append(f"Snapshot Problem tidak diperbarui: {exc}")
         try:
-            tickets.sync_snapshot(db)
+            tickets.sync_snapshot(db, warnings=result.warnings)
         except tickets.TicketSyncError as exc:
             # Keep the previous ticket snapshot and report a partial sync to the UI.
             result.warnings.append(f"Snapshot tiket tidak diperbarui: {exc}")
+        try:
+            linked_problems.sync_snapshot(db)
+        except linked_problems.LinkedProblemError as exc:
+            result.warnings.append(f"Info Problem tiket tidak diperbarui: {exc}")
         db.merge(SyncMeta(source="itop", synced_at=datetime.now()))
         db.commit()
         return result

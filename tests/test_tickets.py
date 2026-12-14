@@ -203,3 +203,45 @@ def test_monitoring_reads_latest_snapshot(db, monkeypatch):
     rms = next(t for t in out["teams"] if t["team"] == "RMS")
     assert rms["total"] == 2 and rms["agent_count"] == 1
     assert any(a["agent"] == "EXT B" and a["team"] == "SA" and a["total"] == 0 for a in out["agents"])
+
+
+def test_extra_fields_for_itop_style_detail(db):
+    row = ticket_obj("R-7", "Request", problem="P-7")["fields"] | {
+        "origin": "portal", "impact": "3", "urgency": "3", "request_type": "service_request",
+        "team_id_friendlyname": "L2 - SP TEAM", "approver_id_friendlyname": "",
+        "service_id_friendlyname": "Service (Request)", "servicesubcategory_id_friendlyname": "Supplier Portal",
+        "last_update": "2026-12-14 12:57:47", "sla_tto_passed": "no", "sla_tto_over": "0",
+        "parent_incident_id_friendlyname": "", "parent_change_id_friendlyname": "C-9",
+    }
+    db.add(tickets._snapshot("Request", row, "SA", datetime(2026, 12, 14, 13)))
+    db.commit()
+    out = tickets.detail(db, "R-7")
+    extra = out["extra"]
+    assert extra["origin"] == "portal" and extra["request_type"] == "Service request"
+    assert extra["impact"] == "A person" and extra["urgency"] == "medium" and out["priority_label"] == "high"
+    assert extra["itop_team"] == "L2 - SP TEAM" and extra["approver"] == ""
+    assert extra["start_datetime"] == "2026-11-01 00:00:00" and extra["last_update"] == "2026-12-14 12:57:47"
+    assert extra["parent_change"] == "C-9" and extra["parent_incident"] == ""
+    assert extra["sla_tto_passed"] == "no" and extra["sla_tto_over"] == "0s"
+    assert tickets._seconds("80400") == "22h 20min"
+
+
+def test_sync_falls_back_when_itop_rejects_extra_fields(db, monkeypatch):
+    monkeypatch.setattr(tickets, "load_staff_map", lambda: STAFF)
+    monkeypatch.setenv("ITOP_URL", "https://itop.example/webservices/rest.php")
+    fields_seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(x.split("=", 1) for x in request.content.decode().split("&"))
+        payload = json.loads(httpx.QueryParams("a=" + form["json_data"])["a"])
+        fields_seen.append(payload["output_fields"])
+        if "origin" in payload["output_fields"]:
+            return httpx.Response(200, json={"code": 100, "message": "Invalid attribute code 'origin'"})
+        obj = ticket_obj("I-1", "Incident") if payload["class"] == "Incident" else ticket_obj("R-1", "Request")
+        return httpx.Response(200, json={"code": 0, "objects": {obj["key"]: obj}})
+
+    warnings: list[str] = []
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert tickets.sync_snapshot(db, client, warnings) == 2
+    assert len(warnings) == 2 and "field tambahan" in warnings[0]
+    assert tickets.detail(db, "I-1")["extra"]["origin"] == ""
