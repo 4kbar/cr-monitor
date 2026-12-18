@@ -24,5 +24,14 @@ Problem Open/Resolved/Closed juga disimpan sebagai snapshot saat tombol sync dip
 
 Auth aplikasi: pasang dependency di `include_router` pada `app/main.py`.
 
+## Project Timeline (project di luar CR)
+Menu **Project Timeline** (`#/projects`) untuk merencanakan project/task yang tidak ada di daftar CR iTop. Data dikelola langsung di aplikasi (tabel `projects`, `project_tasks`, `task_dependencies`, `task_replans`) dan tidak ikut Sync iTop.
+- WBS 2 level: Group → Task, plus Milestone. Tanggal & % group/project dihitung dari task (progress dibobot durasi hari kerja Sen–Jum).
+- Plan date bisa diubah kapan saja lewat grid, dialog, atau drag bar di Gantt. Semua perubahan tercatat di *Riwayat perubahan rencana*.
+- Dependency FS/SS/FF/SF + lag (hari kerja). Task yang punya predecessor dijadwalkan ASAP: ikut maju bila predecessor lebih cepat, ikut mundur bila terlambat. Menggeser task tersebut secara manual disimpan sebagai perubahan lag. Dependency yang membentuk siklus ditolak.
+- **Baseline**: setelah diset, setiap perubahan plan date wajib diberi alasan; kolom Δ BL = selisih tanggal selesai vs baseline (hari kerja).
+- PIC diketik bebas. Bentrok dicek terhadap WO open, tiket Incident/Request aktif, dan task project lain milik nama yang sama (tanpa beda huruf besar/kecil dan prefix `EXT `). Task project yang belum selesai, dari semua project, tampil di **Workload Agent** sebagai bar PRJ.
+- Logika penjadwalan: `app/services/scheduling.py`; CRUD & rollup: `app/services/projects.py`; UI: `static/projects.js` + `static/projects.css`. Rencana & prototipe: `docs/`.
+
 ## Test
 `.venv\Scripts\python.exe -m pytest`

@@ -121,3 +121,72 @@ class ImportResult(BaseModel):
     removed: int = 0
     skipped: int
     warnings: list[str]
+
+
+# ---------------------------------------------------------------------------
+# Project Timeline
+# ---------------------------------------------------------------------------
+
+ProjectStatus = Literal["planned", "active", "on_hold", "done", "cancelled"]
+TaskKind = Literal["group", "task", "milestone"]
+DepType = Literal["FS", "SS", "FF", "SF"]
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=30)
+    description: str | None = None
+    owner: str | None = Field(default=None, max_length=200)
+    team: str | None = Field(default=None, max_length=100)
+    category: str = Field(default="Internal", max_length=50)
+    status: ProjectStatus = "planned"
+
+
+class ProjectPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    code: str | None = Field(default=None, min_length=1, max_length=30)
+    description: str | None = None
+    owner: str | None = Field(default=None, max_length=200)
+    team: str | None = Field(default=None, max_length=100)
+    category: str | None = Field(default=None, max_length=50)
+    status: ProjectStatus | None = None
+
+
+class DependencyIn(BaseModel):
+    pred_id: int
+    type: DepType = "FS"
+    lag_days: int = Field(default=0, ge=-365, le=365)
+
+
+class TaskIn(BaseModel):
+    kind: TaskKind = "task"
+    name: str = Field(min_length=1, max_length=200)
+    parent_id: int | None = None
+    assignee: str | None = Field(default=None, max_length=200)
+    start_date: date | None = None
+    end_date: date | None = None
+    progress: float = Field(default=0, ge=0, le=100)
+    notes: str | None = None
+    predecessors: list[DependencyIn] = []
+
+
+class TaskPatch(BaseModel):
+    """Hanya field yang dikirim yang diubah (parent_id: null = pindah ke level atas)."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    parent_id: int | None = None
+    assignee: str | None = Field(default=None, max_length=200)
+    start_date: date | None = None
+    end_date: date | None = None
+    progress: float | None = Field(default=None, ge=0, le=100)
+    notes: str | None = None
+    predecessors: list[DependencyIn] | None = None
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class TaskMove(BaseModel):
+    direction: Literal[-1, 1]
+
+
+class ReplanReason(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)

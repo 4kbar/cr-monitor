@@ -257,8 +257,23 @@ def _ticket_out(ticket: TicketSnapshot, today: date, clash: bool) -> dict:
     }
 
 
+def _project_rows_by_agent(db: Session, agents: set[str], today: date) -> dict[str, list[dict]]:
+    """Task Project Timeline yang belum selesai, dikelompokkan ke nama agent kanonik."""
+    from app.services.exporter import load_staff_users
+    from app.services.projects import open_task_items, person_key
+
+    canon = {person_key(name): name for name in agents}
+    for name in (load_staff_users() or {}).values():
+        canon.setdefault(person_key(name), name)
+    result: dict[str, list[dict]] = defaultdict(list)
+    for item in open_task_items(db, today):
+        agent = canon.get(person_key(item["assignee"]), item["assignee"])
+        result[agent].append({**item, "clash": False})
+    return result
+
+
 def agent_workloads(db: Session) -> list[dict]:
-    """WO open + tiket aktif per agent, dengan jadwal yang bertumpuk ditandai bentrok."""
+    """WO open + tiket aktif + task project per agent, dengan jadwal yang bertumpuk ditandai bentrok."""
     grouped: dict[str, list[WorkOrder]] = defaultdict(list)
     visible = _visible(_group(db))
     for wos in visible.values():
@@ -272,10 +287,12 @@ def agent_workloads(db: Session) -> list[dict]:
             tickets_by_agent[ticket.agent].append(ticket)
 
     today = date.today()
+    projects_by_agent = _project_rows_by_agent(db, set(grouped) | set(tickets_by_agent), today)
     result = []
-    for agent in sorted(set(grouped) | set(tickets_by_agent), key=str.lower):
+    for agent in sorted(set(grouped) | set(tickets_by_agent) | set(projects_by_agent), key=str.lower):
         wos = grouped.get(agent, [])
         tickets = tickets_by_agent.get(agent, [])
+        project_rows = sorted(projects_by_agent.get(agent, []), key=lambda r: (r["start_date"], r["task_id"]))
 
         clashes: set[int] = set()
         for i, left in enumerate(wos):
@@ -285,6 +302,25 @@ def agent_workloads(db: Session) -> list[dict]:
                 if (right.start_date and right.end_date
                         and _overlaps(left.start_date, left.end_date, right.start_date, right.end_date)):
                     clashes.update((left.id, right.id))
+
+        # Tiket aktif berjalan dari assignment (fallback start) sampai hari ini.
+        spans = {ticket.ref: _ticket_span(ticket, today) for ticket in tickets}
+        ticket_clash = {ticket.ref: False for ticket in tickets}
+
+        # Task project vs WO, tiket, dan task project lain milik agent yang sama.
+        for i, row in enumerate(project_rows):
+            for wo in wos:
+                if wo.start_date and wo.end_date and _overlaps(
+                        row["start_date"], row["end_date"], wo.start_date, wo.end_date):
+                    row["clash"] = True
+                    clashes.add(wo.id)
+            for ticket in tickets:
+                if _overlaps(row["start_date"], row["end_date"], *spans[ticket.ref]):
+                    row["clash"] = True
+                    ticket_clash[ticket.ref] = True
+            for other in project_rows[i + 1:]:
+                if _overlaps(row["start_date"], row["end_date"], other["start_date"], other["end_date"]):
+                    row["clash"] = other["clash"] = True
 
         by_ticket: dict[str, list[WorkOrder]] = defaultdict(list)
         for wo in wos:
@@ -304,9 +340,6 @@ def agent_workloads(db: Session) -> list[dict]:
                 "work_orders": [to_out(wo, today).model_dump(mode="json") for wo in ticket_wos],
             })
 
-        # Tiket aktif berjalan dari assignment (fallback start) sampai hari ini.
-        spans = {ticket.ref: _ticket_span(ticket, today) for ticket in tickets}
-        ticket_clash = {ticket.ref: False for ticket in tickets}
         for cr in crs:
             if not (cr["start_date"] and cr["end_date"]):
                 continue
@@ -325,12 +358,17 @@ def agent_workloads(db: Session) -> list[dict]:
 
         ticket_rows = [_ticket_out(ticket, today, ticket_clash[ticket.ref]) for ticket in tickets]
         ticket_rows.sort(key=lambda row: (row["gantt_start"], row["ref"]))
+        projects_out = [{
+            **{k: v for k, v in row.items() if k not in {"start_date", "end_date"}},
+            "start_date": row["start_date"].isoformat(), "end_date": row["end_date"].isoformat(),
+        } for row in project_rows]
         result.append({
             "agent": agent,
             "open_count": len(wos),
-            "clash_count": len(clashes) + sum(ticket_clash.values()),
+            "clash_count": len(clashes) + sum(ticket_clash.values()) + sum(r["clash"] for r in project_rows),
             "crs": crs,
             "tickets": ticket_rows,
+            "projects": projects_out,
             "ticket_counts": {
                 "incident": sum(row["type"] == "Incident" for row in ticket_rows),
                 "request": sum(row["type"] == "Request" for row in ticket_rows),

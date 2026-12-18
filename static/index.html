@@ -6,6 +6,8 @@
 <title>Performance Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f5fbf'/%3E%3Crect x='11' y='36' width='9' height='17' rx='2' fill='%23fff'/%3E%3Crect x='24' y='26' width='9' height='27' rx='2' fill='%23fff'/%3E%3Crect x='37' y='31' width='9' height='22' rx='2' fill='%23fff' opacity='.75'/%3E%3Ccircle cx='47' cy='17' r='11' fill='%232f9e63' stroke='%231f5fbf' stroke-width='3'/%3E%3Cpath d='M41.5 17.5l4 4 7-8' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#1f5fbf">
+<link rel="stylesheet" href="/static/projects.css">
+<script src="/static/projects.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.14.1/cdn.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -238,13 +240,14 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
   <a href="#/agent-workloads" :class="page==='agent-workloads' && 'active'">Workload Agent</a>
   <a href="#/team-performance" :class="page==='team-performance' && 'active'">Reporting Team Performance</a>
   <a href="#/incident-request-monitoring" :class="page==='incident-request-monitoring' && 'active'">Incident &amp; Request Monitoring</a>
+  <a href="#/projects" :class="page==='projects' && 'active'">Project Timeline</a>
   <a href="#" class="logout" @click.prevent="logout()" :title="'Logout (' + user + ')'" aria-label="Logout">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
   </a>
 </nav>
 <div class="content">
 <header>
-  <h1 x-text="page==='dashboard' ? 'Change & Problem Management' : (page==='agent-workloads' ? 'Workload Agent' : (page==='incident-request-monitoring' ? 'Incident & Request Monitoring' : 'Reporting Team Performance'))"></h1>
+  <h1 x-text="page==='dashboard' ? 'Change & Problem Management' : (page==='agent-workloads' ? 'Workload Agent' : (page==='incident-request-monitoring' ? 'Incident & Request Monitoring' : (page==='projects' ? 'Project Timeline' : 'Reporting Team Performance')))"></h1>
   <input type="file" accept=".xlsx" x-ref="file" @change="upload($event)" hidden>
   <span class="meta" x-show="itop && page==='dashboard'" x-text="lastSync ? 'Terakhir sync: ' + fmtTime(lastSync) : 'Belum pernah sync'"></span>
   <button class="btn primary" x-show="itop && page==='dashboard'" @click="syncItop()" :disabled="busy" x-text="busy ? 'Menyinkronkan…' : 'Sync dari iTop'"></button>
@@ -502,7 +505,7 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
     <label class="meta" style="gap:6px"><input type="checkbox" x-model="agentOnlyClashes"> Hanya agent dengan bentrok</label>
     <button class="btn" @click="loadAgentWorkloads()" :disabled="agentLoading" x-text="agentLoading ? 'Memuat…' : 'Muat ulang'"></button>
   </div>
-  <div class="meta" style="margin-bottom:12px">Garis putus-putus menunjukkan hari ini. Bar biru = CR (bagian biru tua = progress); bar kuning = tiket Incident/Request aktif dari assignment sampai hari ini; bar merah = jadwal bentrok; garis merah pada bar tiket = TTR sudah lewat. Klik nomor CR untuk detail work order, klik bar tiket untuk detail tiket. Bila satu agent punya lebih dari 3 tiket, tiket digabung menjadi satu bar berisi jumlah tiket — klik untuk melihat daftarnya.</div>
+  <div class="meta" style="margin-bottom:12px">Garis putus-putus menunjukkan hari ini. Bar biru = CR (bagian biru tua = progress); bar kuning = tiket Incident/Request aktif dari assignment sampai hari ini; bar hijau toska (PRJ) = task Project Timeline yang belum selesai; bar merah = jadwal bentrok; garis merah pada bar tiket = TTR sudah lewat. Klik nomor CR untuk detail work order, klik bar tiket untuk detail tiket. Bila satu agent punya lebih dari 3 tiket, tiket digabung menjadi satu bar berisi jumlah tiket — klik untuk melihat daftarnya.</div>
   <div class="empty" x-show="agentLoading">Memuat daftar workload…</div>
   <div class="empty" x-show="!agentLoading && !agentRows.length">Tidak ada work order atau tiket aktif untuk ditampilkan.</div>
   <section class="panel" style="margin-bottom:14px">
@@ -523,9 +526,9 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
     <section class="panel agent-board">
       <div class="agent-board-head">
         <div><div class="cr-title" x-text="a.agent.replace(/^EXT /,'')"></div><div class="agent-team" x-text="a.team || 'Team tidak diketahui'"></div></div>
-        <span class="badge" :class="a.clash_count && 'red'" x-text="a.open_count + ' WO open' + (a.tickets.length ? ' · ' + a.tickets.length + ' tiket' : '') + (a.clash_count ? ' · ' + a.clash_count + ' bentrok' : '')"></span>
+        <span class="badge" :class="a.clash_count && 'red'" x-text="a.open_count + ' WO open' + (a.tickets.length ? ' · ' + a.tickets.length + ' tiket' : '') + ((a.projects || []).length ? ' · ' + a.projects.length + ' task project' : '') + (a.clash_count ? ' · ' + a.clash_count + ' bentrok' : '')"></span>
       </div>
-      <div class="agent-gantt" x-show="a.crs.length || a.tickets.length">
+      <div class="agent-gantt" x-show="a.crs.length || a.tickets.length || (a.projects || []).length">
         <div class="agent-gantt-inner">
         <div class="agent-x-axis">
           <span x-text="fmt(agentDateBounds(a).min)"></span><span x-text="fmt(agentDateBounds(a).mid)"></span><span x-text="fmt(agentDateBounds(a).max)"></span>
@@ -553,6 +556,17 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
               </div>
             </div>
           </template>
+          <template x-for="t in (a.projects || [])" :key="'prj' + t.task_id">
+            <div class="agent-cr-row">
+              <div class="agent-cr-label">
+                <button @click="location.hash = '#/projects/' + t.project_id + '?task=' + t.task_id" :title="t.project_name"><span class="agent-src-prj">PRJ</span><span x-text="t.project_code"></span></button>
+                <small x-text="t.name + ' · ' + t.project_name"></small>
+              </div>
+              <div class="agent-cr-track">
+                <div class="agent-project-bar" :class="t.clash && 'clash'" :style="agentItemBarStyle(a, t.start_date, t.end_date)" @click="location.hash = '#/projects/' + t.project_id + '?task=' + t.task_id" :title="t.project_code + ' · ' + t.name + ' · ' + fmt(t.start_date) + ' → ' + fmt(t.end_date) + ' · ' + Math.round(t.progress) + '%' + (t.clash ? ' · Bentrok' : '') + (t.late ? ' · Terlambat' : '')"><i class="agent-cr-progress" :style="'width:' + t.progress + '%'"></i></div>
+              </div>
+            </div>
+          </template>
         </div>
         </div>
       </div>
@@ -561,6 +575,8 @@ input[type=number] { width:80px; padding:6px; border:1px solid var(--line); bord
     </div>
   </template>
 </main>
+
+<main x-show="page==='projects'" x-cloak class="pt-main"><div id="pt-root"></div></main>
 
 <main x-show="page==='dashboard'">
   <section class="kpis" x-show="summary">
@@ -1048,7 +1064,7 @@ function app() {
     get tpPaged() { const p = Math.min(this.tp.page, this.tpPages); return this.tpRows.slice((p - 1) * this.tp.size, p * this.tp.size); },
     get agentRows() {
       const q = this.agentFilter.trim().toLowerCase();
-      return this.agentWorkloads.filter(a => (!this.agentOnlyClashes || a.clash_count > 0) && (!this.agentTeam || a.team === this.agentTeam) && (!q || (a.agent + ' ' + (a.team || '') + ' ' + a.crs.map(c => c.ticket + ' ' + (c.description || '') + ' ' + c.work_orders.map(w => w.name).join(' ')).join(' ') + ' ' + (a.tickets || []).map(t => t.ref + ' ' + (t.title || '') + ' ' + t.type).join(' ')).toLowerCase().includes(q)));
+      return this.agentWorkloads.filter(a => (!this.agentOnlyClashes || a.clash_count > 0) && (!this.agentTeam || a.team === this.agentTeam) && (!q || (a.agent + ' ' + (a.team || '') + ' ' + a.crs.map(c => c.ticket + ' ' + (c.description || '') + ' ' + c.work_orders.map(w => w.name).join(' ')).join(' ') + ' ' + (a.tickets || []).map(t => t.ref + ' ' + (t.title || '') + ' ' + t.type).join(' ') + ' ' + (a.projects || []).map(t => t.project_code + ' ' + t.project_name + ' ' + t.name).join(' ')).toLowerCase().includes(q)));
     },
     get agentTeams() { return [...new Set(this.agentWorkloads.map(a => a.team).filter(Boolean))].sort((a,b) => a.localeCompare(b)); },
     get workloadExportValid() { return Boolean(this.workloadExportStart && this.workloadExportEnd && this.workloadExportStart <= this.workloadExportEnd); },
@@ -1067,8 +1083,9 @@ function app() {
     },
     get clashingAgents() { return this.agentWorkloads.filter(a => a.clash_count > 0); },
     setPage() {
-      this.page = location.hash === '#/team-performance' ? 'team-performance' : location.hash === '#/agent-workloads' ? 'agent-workloads' : location.hash === '#/incident-request-monitoring' ? 'incident-request-monitoring' : 'dashboard';
-      if (this.page === 'dashboard') setTimeout(() => this.drawChart(), 50);
+      this.page = location.hash === '#/team-performance' ? 'team-performance' : location.hash === '#/agent-workloads' ? 'agent-workloads' : location.hash === '#/incident-request-monitoring' ? 'incident-request-monitoring' : location.hash.startsWith('#/projects') ? 'projects' : 'dashboard';
+      if (this.page === 'projects') window.ProjectTimeline.route(location.hash);
+      else if (this.page === 'dashboard') setTimeout(() => this.drawChart(), 50);
       else if (this.page === 'agent-workloads') this.loadAgentWorkloads();
       else if (this.page === 'incident-request-monitoring') { if (!this.irm.data && !this.irm.loading) this.loadIrm(); }
       else if (!this.tp.data && !this.tp.loading) this.loadTp();
@@ -1399,6 +1416,7 @@ function app() {
         this.started = true;
         this.$watch('tp.kind', () => this.drawTpCharts()); this.$watch('tp.month', () => this.drawTpCharts());
         window.addEventListener('hashchange', () => this.setPage());
+        window.ProjectTimeline.init({ root: document.getElementById('pt-root'), api: (path, opts) => this.api(path, opts), notify: msg => this.notify(msg) });
       }
       this.setPage();
       this.loadStatus().catch(() => {});
@@ -1656,6 +1674,7 @@ function app() {
     agentDateBounds(agent) {
       const dates = [
         ...agent.crs.flatMap(cr => [cr.start_date, cr.end_date]),
+        ...(agent.projects || []).flatMap(t => [t.start_date, t.end_date]),
         ...(agent.tickets || []).flatMap(t => [t.gantt_start, t.gantt_end]),
         this.todayKey(),
       ].filter(Boolean).map(d => +new Date(d + 'T00:00:00'));
